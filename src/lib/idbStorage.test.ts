@@ -76,4 +76,69 @@ describe('idbStorage', () => {
     _resetIdbForTests();
     expect(await isOfflineStorageAvailable()).toBe(false);
   });
+
+  it('reopens IndexedDB after the cached connection closes unexpectedly', async () => {
+    await setItem('k', 'v1');
+    expect(await getItem('k')).toBe('v1');
+
+    // Simulate OS closing the underlying connection (e.g., iOS Safari backgrounding).
+    const origOpen = indexedDB.open.bind(indexedDB);
+    let reopened = 0;
+    const openSpy = vi.spyOn(indexedDB, 'open').mockImplementation((...args) => {
+      reopened += 1;
+      return origOpen(...args);
+    });
+    try {
+      // Force the next transaction on the existing connection to fail with InvalidStateError
+      // as a closed IDBDatabase does, and verify idbStorage resets and retries cleanly.
+      const protoTx = IDBDatabase.prototype.transaction;
+      let threwOnce = false;
+      const txSpy = vi
+        .spyOn(IDBDatabase.prototype, 'transaction')
+        .mockImplementation(function (this: IDBDatabase, ...args) {
+          if (!threwOnce) {
+            threwOnce = true;
+            throw new DOMException('database connection is closing', 'InvalidStateError');
+          }
+          return protoTx.apply(this, args);
+        });
+      try {
+        await setItem('k', 'v2');
+        expect(await getItem('k')).toBe('v2');
+        expect(reopened).toBeGreaterThanOrEqual(1);
+      } finally {
+        txSpy.mockRestore();
+      }
+    } finally {
+      openSpy.mockRestore();
+    }
+  });
+
+  it('recovers and reopens after a transient indexedDB.open() failure', async () => {
+    _resetIdbForTests();
+    const origOpen = indexedDB.open.bind(indexedDB);
+    let attempts = 0;
+    const openSpy = vi.spyOn(indexedDB, 'open').mockImplementation((...args) => {
+      attempts += 1;
+      if (attempts === 1) {
+        const fakeReq = {} as IDBOpenDBRequest;
+        queueMicrotask(() => {
+          Object.defineProperty(fakeReq, 'error', {
+            value: new DOMException('transient open failure', 'UnknownError'),
+          });
+          fakeReq.onerror?.(new Event('error'));
+        });
+        return fakeReq;
+      }
+      return origOpen(...args);
+    });
+    try {
+      expect(await getItem('k')).toBeNull();
+      await setItem('k', 'after-retry');
+      expect(await getItem('k')).toBe('after-retry');
+      expect(attempts).toBe(2);
+    } finally {
+      openSpy.mockRestore();
+    }
+  });
 });

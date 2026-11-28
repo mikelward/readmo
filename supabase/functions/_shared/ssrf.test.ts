@@ -80,6 +80,12 @@ describe('isBlockedAddress — IPv6', () => {
   it('blocks IPv4-mapped private addresses', () => {
     expect(isBlockedAddress('::ffff:127.0.0.1')).toBe(true);
     expect(isBlockedAddress('::ffff:169.254.169.254')).toBe(true);
+    expect(isBlockedAddress('0:0:0:0:0:ffff:7f00:1')).toBe(true);
+    expect(isBlockedAddress('0:0:0:0:0:ffff:a9fe:a9fe')).toBe(true);
+    expect(isBlockedAddress('0::ffff:a9fe:a9fe')).toBe(true);
+    expect(isBlockedAddress('[::ffff:7f00:1]')).toBe(true);
+    expect(isBlockedAddress('::ffff:0:a9fe:a9fe')).toBe(true);
+    expect(isBlockedAddress('0:0:0:0:0:ffff:5db8:d822')).toBe(false); // 93.184.216.34
   });
 
   it('blocks NAT64 64:ff9b::/96 embedding a private/metadata IPv4', () => {

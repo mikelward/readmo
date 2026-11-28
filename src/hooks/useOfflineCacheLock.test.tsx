@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider, IsRestoringProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, QueryObserver, IsRestoringProvider } from '@tanstack/react-query';
 import { DataSourceProvider } from '../lib/data/context';
 import { MockDataSource } from '../lib/data/MockDataSource';
 import { _resetNetworkStatusForTests } from '../lib/networkStatus';
@@ -676,6 +676,46 @@ describe('useOfflineCacheLock', () => {
     await waitFor(() => expect(qc.getQueryData(['item', 'item-1'])).toBeTruthy());
     // Nothing left to extract — the article is on the row already.
     expect(fullText).not.toHaveBeenCalled();
+    expect(qc.getQueryData(['fulltext', 'item-1'])).toBeUndefined();
+  });
+
+  it('keeps cached item and fulltext intact when unpinned while actively observed', async () => {
+    const source = new MockDataSource(`test-${Math.random()}`);
+    const qc = setup(source);
+
+    source.stateStore.set('item-1', 'pinned', true);
+    await waitFor(() => expect(qc.getQueryData(['item', 'item-1'])).toBeTruthy());
+    await waitFor(() => expect(qc.getQueryData(['fulltext', 'item-1'])).toBeTruthy());
+
+    // Simulate ItemPage actively observing these queries while the user unpins.
+    const itemObs = new QueryObserver(qc, {
+      queryKey: ['item', 'item-1'],
+      queryFn: () => source.getItem('item-1'),
+      enabled: true,
+      staleTime: Infinity,
+    });
+    const ftObs = new QueryObserver(qc, {
+      queryKey: ['fulltext', 'item-1'],
+      queryFn: () => source.fetchFullText('item-1'),
+      enabled: true,
+      staleTime: Infinity,
+    });
+    const unsub1 = itemObs.subscribe(() => {});
+    const unsub2 = ftObs.subscribe(() => {});
+    try {
+      source.stateStore.set('item-1', 'pinned', false);
+      await waitFor(() => {
+        expect(qc.getQueryData(['item', 'item-1'])).toBeTruthy();
+        expect(qc.getQueryData(['fulltext', 'item-1'])).toBeTruthy();
+      });
+    } finally {
+      unsub1();
+      unsub2();
+    }
+
+    // Once the reader closes and its observers detach, the unlocked queries
+    // must be evicted rather than leaking with gcTime: Infinity.
+    expect(qc.getQueryData(['item', 'item-1'])).toBeUndefined();
     expect(qc.getQueryData(['fulltext', 'item-1'])).toBeUndefined();
   });
 });

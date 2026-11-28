@@ -132,5 +132,8 @@ export async function coalesceGeneration<TResult>(
       await sleep(pollIntervalMs);
     }
     if (now() >= deadline) return generate();
+    // Back off before retrying claimLease so a deleted row or transient
+    // readState error cannot spin in a tight zero-delay DB loop until deadline.
+    await sleep(pollIntervalMs);
   }
 }

@@ -285,4 +285,28 @@ describe('requestReversePull', () => {
     await requestReversePull({ stateStore: ds.stateStore });
     expect(getReverseSyncPendingIds()).toEqual([]);
   });
+
+  it('preserves a marker added mid-ladder when the earlier ladder exhausts', async () => {
+    const { ds, pull } = makeDs();
+    markReverseSyncPending('a');
+
+    // When the final retry runs, a new handoff marks 'b' pending.
+    let calls = 0;
+    pull.mockImplementation(async () => {
+      calls += 1;
+      if (calls === REVERSE_PULL_RETRY_DELAYS_MS.length + 1) {
+        markReverseSyncPending('b');
+      }
+      return { linked: true, applied: 0 };
+    });
+
+    void requestReversePull(ds);
+    await vi.advanceTimersByTimeAsync(0);
+    for (const d of REVERSE_PULL_RETRY_DELAYS_MS) {
+      await vi.advanceTimersByTimeAsync(d);
+    }
+
+    expect(isReverseSyncPending('a')).toBe(false);
+    expect(isReverseSyncPending('b')).toBe(true);
+  });
 });

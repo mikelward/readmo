@@ -2652,7 +2652,9 @@ export class SupabaseDataSource implements DataSource {
     // before subscribing or the feed gets stored/polled under the wrong URL.
     // subscribe_to_feed is idempotent, so a URL is "skipped" when it resolves to
     // a feed the caller already subscribed to.
-    const urls = [...xml.matchAll(/xmlUrl="([^"]+)"/g)].map((m) => decodeXmlEntities(m[1]));
+    const urls = [...xml.matchAll(/\bxmlUrl\s*=\s*(?:"([^"]+)"|'([^']+)')/gi)].map((m) =>
+      decodeXmlEntities(m[1] ?? m[2]),
+    );
     const subscribed = new Set(
       (await this.loadSubscriptions()).map((s) => s.subscription.feedId),
     );

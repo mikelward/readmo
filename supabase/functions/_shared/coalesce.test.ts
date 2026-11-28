@@ -196,4 +196,37 @@ describe('coalesceGeneration', () => {
     expect(generate).toHaveBeenCalledTimes(1);
     expect(out).toEqual({ result: 'SELF', cached: true });
   });
+
+  it('sleeps between retries instead of spinning when claimLease fails and readState returns null', async () => {
+    let t = 1_000_000;
+    const sleep = vi.fn(async (ms: number) => {
+      t += ms;
+    });
+    const claimLease = vi.fn(async () => false);
+    const readState = vi.fn(async () => ({ result: null, leaseAt: null }));
+    const generate = vi.fn(async (): Promise<GenerationOutcome<string>> => ({
+      result: 'FALLBACK',
+      cached: true,
+    }));
+
+    const out = await coalesceGeneration({
+      client: {
+        claimLease,
+        readState,
+        releaseLease: vi.fn(async () => {}),
+      },
+      itemId: ITEM,
+      generate,
+      now: () => t,
+      sleep,
+      leaseTtlMs: 10_000,
+      pollIntervalMs: 1_000,
+      maxWaitMs: 3_000,
+    });
+
+    expect(out).toEqual({ result: 'FALLBACK', cached: true });
+    expect(sleep).toHaveBeenCalledTimes(3);
+    expect(claimLease).toHaveBeenCalledTimes(4);
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
 });
