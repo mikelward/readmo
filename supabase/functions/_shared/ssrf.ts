@@ -63,8 +63,16 @@ const DEFAULT_MAX_REDIRECTS = 5;
  * never fetch from. Pure — no DNS, no network.
  */
 export function isBlockedAddress(ip: string): boolean {
-  const addr = ip.trim().toLowerCase();
+  let addr = ip.trim().toLowerCase();
   if (!addr) return true; // empty == unparseable == block (fail closed)
+
+  // Strip surrounding IPv6 brackets and zone id before classifying so
+  // `[::ffff:7f00:1]` or `::ffff:127.0.0.1%eth0` cannot bypass mapped checks.
+  if (addr.startsWith('[') && addr.endsWith(']')) {
+    addr = addr.slice(1, -1);
+  }
+  const pct = addr.indexOf('%');
+  if (pct !== -1) addr = addr.slice(0, pct);
 
   // IPv4-mapped IPv6 (::ffff:127.0.0.1 or ::ffff:7f00:1) — classify by the
   // embedded v4 address.
@@ -148,6 +156,30 @@ function isBlockedV6(addr: string): boolean {
   if (first >= 0xfc00 && first <= 0xfdff) return true;
   // ff00::/8 multicast.
   if ((first & 0xff00) === 0xff00) return true;
+
+  // IPv4-mapped ::ffff:0:0/96 (including uncompressed forms like
+  // 0:0:0:0:0:ffff:a9fe:a9fe) and IPv4-translated ::ffff:0:0:0/96 (RFC 2765):
+  // classify by the embedded IPv4 in groups 6-7.
+  const isV4Mapped =
+    groups[0] === 0 &&
+    groups[1] === 0 &&
+    groups[2] === 0 &&
+    groups[3] === 0 &&
+    groups[4] === 0 &&
+    groups[5] === 0xffff;
+  const isV4Translated =
+    groups[0] === 0 &&
+    groups[1] === 0 &&
+    groups[2] === 0 &&
+    groups[3] === 0 &&
+    groups[4] === 0xffff &&
+    groups[5] === 0;
+  if (isV4Mapped || isV4Translated) {
+    const embedded =
+      `${(groups[6] >> 8) & 0xff}.${groups[6] & 0xff}.` +
+      `${(groups[7] >> 8) & 0xff}.${groups[7] & 0xff}`;
+    return isBlockedV4(embedded);
+  }
 
   // NAT64 well-known prefix 64:ff9b::/96 (RFC 6052): the low 32 bits embed an
   // IPv4 address, so classify THAT — otherwise 64:ff9b::a9fe:a9fe (which maps

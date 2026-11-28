@@ -330,6 +330,31 @@ export function useOfflineCacheLock(): void {
       warm(id);
     };
 
+    // Items unlocked while still actively observed (e.g., user unpins an
+    // article while reading it in ItemPage). Their queries have gcTime: Infinity
+    // from warming, so we can't rely on TanStack Query GC — instead we evict
+    // each query as soon as its last active observer detaches.
+    const pendingEviction = new Set<string>();
+
+    const evictInactiveForId = (id: string) => {
+      const keys = [summaryQueryKey(id), ['fulltext', id], ['item', id]] as const;
+      let anyActive = false;
+      for (const queryKey of keys) {
+        const q = queryClient.getQueryCache().find({ queryKey, exact: true });
+        if (!q) continue;
+        if (q.isActive()) {
+          anyActive = true;
+        } else {
+          queryClient.removeQueries({ queryKey, exact: true });
+        }
+      }
+      if (anyActive) {
+        pendingEviction.add(id);
+      } else {
+        pendingEviction.delete(id);
+      }
+    };
+
     const unlock = (id: string) => {
       const release = locks.get(id);
       if (!release) return;
@@ -337,9 +362,7 @@ export function useOfflineCacheLock(): void {
       locks.delete(id);
       warmed.delete(id);
       summaryWarmed.delete(id);
-      queryClient.removeQueries({ queryKey: summaryQueryKey(id), exact: true });
-      queryClient.removeQueries({ queryKey: ['fulltext', id], exact: true });
-      queryClient.removeQueries({ queryKey: ['item', id], exact: true });
+      evictInactiveForId(id);
     };
 
     const sync = () => {
@@ -351,14 +374,25 @@ export function useOfflineCacheLock(): void {
           .filter(([, s]) => s.pinned || s.favorite)
           .map(([id]) => id),
       );
-      for (const id of bucketed) lock(id);
+      for (const id of bucketed) {
+        pendingEviction.delete(id);
+        lock(id);
+      }
       for (const id of [...locks.keys()]) if (!bucketed.has(id)) unlock(id);
     };
 
     sync(); // initial pass re-locks already-bucketed (hydrated) items
     const unsubscribe = store.subscribe(sync);
+    const unsubscribeCache = queryClient.getQueryCache().subscribe((event) => {
+      if (event.type !== 'observerRemoved' || pendingEviction.size === 0) return;
+      for (const id of [...pendingEviction]) {
+        if (!locks.has(id)) evictInactiveForId(id);
+      }
+    });
     return () => {
       unsubscribe();
+      unsubscribeCache();
+      pendingEviction.clear();
       for (const release of locks.values()) release();
       locks.clear();
       warmed.clear();

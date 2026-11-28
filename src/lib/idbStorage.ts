@@ -29,7 +29,7 @@ let dbPromise: Promise<IDBDatabase> | null = null;
 
 function openDb(): Promise<IDBDatabase> {
   if (dbPromise) return dbPromise;
-  dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
+  const cached = new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, 1);
     req.onupgradeneeded = () => {
       const db = req.result;
@@ -37,14 +37,26 @@ function openDb(): Promise<IDBDatabase> {
         db.createObjectStore(STORE_NAME);
       }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      // iOS Safari / WebKit closes idle IDB connections in the background;
+      // clear the cached handle so the next operation reopens cleanly.
+      db.onclose = () => {
+        if (dbPromise === cached) dbPromise = null;
+      };
+      db.onversionchange = () => {
+        db.close();
+        if (dbPromise === cached) dbPromise = null;
+      };
+      resolve(db);
+    };
     req.onerror = () => reject(req.error);
-  });
-  dbPromise = dbPromise.catch((err) => {
-    dbPromise = null;
+  }).catch((err) => {
+    if (dbPromise === cached) dbPromise = null;
     throw err;
   });
-  return dbPromise;
+  dbPromise = cached;
+  return cached;
 }
 
 // Run one transaction against the keyval store and resolve with the request's
@@ -54,25 +66,36 @@ function openDb(): Promise<IDBDatabase> {
 // reloads the moment the purge resolves (useUserCacheScope on sign-out) could
 // otherwise abort the still-uncommitted delete, leaking the blob into the next
 // boot. Rejects if the DB can't be opened, the request errors, or the tx aborts.
-function withStore<T>(
+async function withStore<T>(
   mode: IDBTransactionMode,
   run: (store: IDBObjectStore) => IDBRequest,
 ): Promise<T> {
-  return openDb().then(
-    (db) =>
-      new Promise<T>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, mode);
-        const req = run(tx.objectStore(STORE_NAME));
-        let result: T;
-        req.onsuccess = () => {
-          result = req.result as T;
-        };
-        req.onerror = () => reject(req.error);
-        tx.oncomplete = () => resolve(result);
-        tx.onabort = () => reject(tx.error);
-        tx.onerror = () => reject(tx.error);
-      }),
-  );
+  const attempt = async (): Promise<T> => {
+    const db = await openDb();
+    return new Promise<T>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, mode);
+      const req = run(tx.objectStore(STORE_NAME));
+      let result: T;
+      req.onsuccess = () => {
+        result = req.result as T;
+      };
+      req.onerror = () => reject(req.error);
+      tx.oncomplete = () => resolve(result);
+      tx.onabort = () => reject(tx.error);
+      tx.onerror = () => reject(tx.error);
+    });
+  };
+  try {
+    return await attempt();
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'InvalidStateError') {
+      // OS/WebKit closed the cached IDB connection; reset handle and reopen once.
+      console.debug('[readmo] idbStorage connection closed; reopening', err.name);
+      dbPromise = null;
+      return attempt();
+    }
+    throw err;
+  }
 }
 
 export async function getItem(key: string): Promise<string | null> {

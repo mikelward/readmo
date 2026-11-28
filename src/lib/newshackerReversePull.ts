@@ -33,7 +33,6 @@
 import type { ItemStateStore } from './data/itemState';
 import type { ItemId, ItemState } from './types';
 import {
-  clearAllReverseSyncPending,
   getReverseSyncPendingIds,
   resolveReverseSyncPending,
 } from './newshackerReverseSyncPending';
@@ -113,6 +112,7 @@ async function pullOnce(ds: ReversePullSource): Promise<boolean> {
 }
 
 async function runLadder(ds: ReversePullSource, firstDone: () => void): Promise<void> {
+  const ladderIds = new Set(getReverseSyncPendingIds());
   try {
     const ok = await pullOnce(ds);
     firstDone();
@@ -134,8 +134,11 @@ async function runLadder(ds: ReversePullSource, firstDone: () => void): Promise<
     }
     // Ladder exhausted with every pull succeeding and some markers still
     // unresolved: newshacker answered, repeatedly, that nothing changed for
-    // those items. That IS the resolution — settle the cards.
-    if (getReverseSyncPendingIds().length > 0) clearAllReverseSyncPending();
+    // those items. Only settle markers that were already pending when this
+    // ladder started so a new handoff added mid-ladder keeps its marker.
+    for (const id of ladderIds) {
+      resolveReverseSyncPending(id);
+    }
   } finally {
     firstDone(); // idempotent; guards the caller against an unexpected throw
     inFlight = null;
