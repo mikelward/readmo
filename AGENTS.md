@@ -1,7 +1,7 @@
 ---
 trigger: always_on
 alwaysApply: true
-last_modified: 2026-11-24
+last_modified: 2026-11-28
 ---
 
 # Readmo
@@ -136,9 +136,11 @@ Shared by every mikelward repo and the user-level agent config; canonical in mik
 - **Client caches**. They belong to one user: clear them when the user changes.
 - **One home per fact**. No client-side fallback copy of server state.
 - **Data**. Code against `DataSource`; live writes land asynchronously.
-- **Deploys**. The frontend deploys on merge; Edge Functions, migrations and secrets go
-  out by hand, so name any the PR needs. Keep server changes additive, and clients
-  working against an older backend.
+- **Deploys**. The frontend (Vercel) and Supabase migrations/Edge Functions
+  (`deploy-supabase.yml`) deploy on merge; secrets, Vercel env vars, and the
+  Cloudflare gateway (`make deploy-gateway`) go out by hand, so name any the PR
+  needs. Keep server changes additive, and clients working against an older
+  backend.
 - **Private**. Emails, user ids, keys, feed secrets and tokenized URLs.
 
 ### Vercel `api/` gotchas

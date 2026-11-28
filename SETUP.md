@@ -257,6 +257,14 @@ supabase functions deploy img      --import-map supabase/functions/import_map.js
 supabase functions deploy notify-signup --import-map supabase/functions/import_map.json --no-verify-jwt
 ```
 
+> **Automated deploys on merge to `main`.** `.github/workflows/deploy-supabase.yml`
+> runs `make deploy` automatically on pushes to `main` touching `supabase/**` or
+> `Makefile` (and via manual `workflow_dispatch`). To enable it, create a GitHub
+> Actions environment named `supabase-deploy` with three environment secrets
+> (keep them environment-scoped, not repo-level, so `npm-update.yml`'s
+> `secrets: inherit` cannot see them): `SUPABASE_ACCESS_TOKEN`,
+> `SUPABASE_PROJECT_REF`, and `SUPABASE_DB_PASSWORD`.
+
 > **The Cloudflare API gateway Worker deploys separately.** `make deploy` is
 > Supabase-only. The gateway (`infra/cf-gateway/`) is a different vendor on its
 > own clock and uses `wrangler login`, not `supabase link`, so it has its own

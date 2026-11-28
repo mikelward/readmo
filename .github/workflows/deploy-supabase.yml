@@ -1,0 +1,65 @@
+name: Deploy Supabase
+
+# Automatically applies pending Postgres migrations and deploys all Supabase
+# Edge Functions when backend files change on `main` (and on manual dispatch).
+#
+# Secrets live in the `supabase-deploy` GitHub Actions environment — NEVER as
+# repository-level secrets — so `npm-update.yml`'s `secrets: inherit` cannot
+# expose them to unreviewed dependency-update jobs (see `.github/zizmor.yml`).
+# Required environment secrets:
+#   - SUPABASE_ACCESS_TOKEN  (Supabase personal access token)
+#   - SUPABASE_PROJECT_REF   (Target Supabase project ref)
+#   - SUPABASE_DB_PASSWORD   (Postgres password for `supabase link` / `db push`)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/**'
+      - 'Makefile'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+# Serialize deploys and never cancel an in-flight migration/deploy.
+concurrency:
+  group: deploy-supabase
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy migrations and Edge Functions
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: supabase-deploy
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Full history so `make set-build` (`git rev-list --count HEAD`)
+          # matches the client's commit-count build number without unshallowing.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: latest
+
+      - name: Link project and deploy
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for var in SUPABASE_ACCESS_TOKEN SUPABASE_PROJECT_REF SUPABASE_DB_PASSWORD; do
+            if [ -z "${!var:-}" ]; then
+              echo "::error::Missing required secret $var in the supabase-deploy environment."
+              exit 1
+            fi
+          done
+          if [ ! -f supabase/config.toml ]; then
+            supabase init
+          fi
+          supabase link --project-ref "$SUPABASE_PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
+          make deploy

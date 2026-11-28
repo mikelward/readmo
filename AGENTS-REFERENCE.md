@@ -75,21 +75,23 @@ Readmo ships as two halves that deploy on **different clocks**:
   Vercel's shallow clone, anything unrecognized, and it builds, saying in the
   build log which of those it was and what the underlying failure said.
 - **Backend** — Supabase **Edge Functions** (`supabase/functions/**`, incl.
-  `_shared/`) and **Postgres migrations** (`supabase/migrations/*.sql`). **CI
-  never deploys these** — it only type-checks/tests them. They go live only when
-  a human runs `make deploy` (= `make migrate`, then deploy every function) or
-  `make migrate` / `make deploy-<fn>`. See SETUP.md §6.
+  `_shared/`) and **Postgres migrations** (`supabase/migrations/*.sql`).
+  **Auto-deploys** on merge to `main` touching `supabase/**` or `Makefile` via
+  `.github/workflows/deploy-supabase.yml` (runs `make deploy` with secrets
+  scoped to the `supabase-deploy` GitHub Actions environment), and can also be
+  triggered manually via `workflow_dispatch` or `make deploy` locally. See
+  SETUP.md §6.
 
-Because the two roll out independently, a merge can put a **new client in front
-of an old, not-yet-deployed backend**, and — once you do deploy — a **new
-backend in front of an old, service-worker-cached client** (PWA clients can lag
-arbitrarily). Both directions have to keep working.
+Because Vercel and GitHub Actions roll out independently (and PWA clients can
+lag arbitrarily behind a service-worker cache), a merge can still briefly put a
+**new client in front of an old backend**, and — once the backend deploys — a
+**new backend in front of an old, cached client**. Both directions have to keep
+working.
 
 **Keep the client backwards compatible.**
 - Never merge a client that *requires* a server change that isn't deployed yet.
-  If a change spans both halves, either deploy the backend first, or gate the
-  new client behavior behind a capability/feature check so it no-ops against the
-  old backend.
+  If a change spans both halves, gate the new client behavior behind a
+  capability/feature check so it no-ops against the old backend.
 - Treat new server capabilities as **optional** until their deploy lands:
   feature-detect, fall back, and don't hard-crash on a missing Edge
   Function/RPC/column (404, `PGRST` "not found", or an unexpected response
@@ -113,14 +115,10 @@ summary:
 | You changed… | Goes live via | Manual? |
 |---|---|---|
 | `src/`, `index.html`, frontend build/routing config | push/merge to `main` (Vercel) | No — auto (docs-only commits are skipped) |
-| `supabase/migrations/*.sql` | `make migrate` (`supabase db push`) | **Yes** |
-| `supabase/functions/**` (incl. `_shared/`) | `make deploy` (migrates first) or `supabase functions deploy <fn> --import-map …` | **Yes** |
+| `supabase/migrations/*.sql`, `supabase/functions/**`, `Makefile` | push/merge to `main` (`.github/workflows/deploy-supabase.yml` → `make deploy`) | No — auto (requires `supabase-deploy` env secrets) |
+| `infra/cf-gateway/**` | `make deploy-gateway` | **Yes** |
 | Supabase secret/config (`MIN_CLIENT_BUILD`, `JINA_API_KEY`, `SMTP_*`, …) | set via Supabase dashboard/CLI; arming the version gate is an operator action | **Yes** |
 | Vercel env var | redeploy the frontend (env snapshot is per-deploy) | **Yes** |
-
-When a PR touches both `src/` and `supabase/`, **deploy the backend before the
-client reaches users** (or make the client tolerate the old backend), and call
-out the required `make deploy` / `make migrate` in the PR.
 
 
 ## Dev commands
