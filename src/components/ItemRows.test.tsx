@@ -76,11 +76,8 @@ describe('ItemRows', () => {
     expect(screen.getAllByTestId('item-row')).toHaveLength(3);
   });
 
-  it('shows the feed name in the row meta line, even in group-by-feed view', async () => {
-    // ItemRow supports omitting it via `showSource` (the section header
-    // already names the feed once), but ItemRows deliberately doesn't wire
-    // that up yet — see the showRowFavicon comment in ItemRows.tsx and
-    // TODO.md *UI / layout* for the deferred follow-up.
+  it('omits the feed name from the row meta line in group-by-feed view', async () => {
+    // The section header already names the feed once per group.
     const items = await sampleItems(1);
     const headers = new Map([
       [items[0].item.id, { feedId: items[0].item.feedId, title: items[0].feed.title }],
@@ -88,6 +85,12 @@ describe('ItemRows', () => {
     renderWithProviders(
       <ItemRows items={items} emptyLabel="Nothing here." groupHeaders={headers} />,
     );
+    expect(screen.getByTestId('item-meta')).not.toHaveTextContent(items[0].feed.title);
+  });
+
+  it('shows the feed name in the row meta line outside group-by-feed view', async () => {
+    const items = await sampleItems(1);
+    renderWithProviders(<ItemRows items={items} emptyLabel="Nothing here." />);
     expect(screen.getByTestId('item-meta')).toHaveTextContent(items[0].feed.title);
   });
 

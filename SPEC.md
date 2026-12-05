@@ -2589,10 +2589,10 @@ external call.
 
 Display-only meta (plain text inside the row link): **source** (feed/site
 name, trimmed to the registrable domain the way newshacker trims
-domains — `old.reddit.com` → `reddit.com`) — shown on every row, including in
-**group-by-feed** view, even though the section header already names the feed
-once there too (TODO.md *UI / layout* tracks trying the row without it, the
-way the favicon already is); **article domain OR primary
+domains — `old.reddit.com` → `reddit.com`) — shown in **non-grouped** views,
+where rows from different feeds interleave, and left out in **group-by-feed**
+view, where the section header already names the feed once (the same rule as
+the favicon); **article domain OR primary
 category OR author**, one shared slot rather than all three: the **article
 domain** when it differs from the feed's own site (aggregator feeds like
 Hacker News or Reddit, where knowing the actual destination site —
