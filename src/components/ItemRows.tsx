@@ -222,12 +222,10 @@ export function ItemRows({
   // feed's favicon to attribute the interleaved sources — gated on the
   // off-by-default `show-row-favicon` setting.
   const showRowFavicon = showRowFaviconPref && !groupHeaders;
-  // The same reasoning arguably applies to the feed-name TEXT in the meta
-  // line (the section header already names the feed once) — ItemRow's
-  // `showSource` prop supports omitting it, but for now every row keeps
-  // showing its feed name even in grouped view (the default). TODO.md *UI /
-  // layout*: try wiring `showSource={!groupHeaders}` here, mirroring
-  // `showRowFavicon` above, and see how the grouped view reads without it.
+  // Same for the feed name in the meta line: the section header names the
+  // feed once, so grouped rows leave it out and lead with domain/category/
+  // author (or just the age). Non-grouped rows keep it to attribute sources.
+  const showRowSource = !groupHeaders;
 
   const renderRow = (fi: FeedItem) => {
     // A grayed row is a cross-device dismiss caught in place: dim + strikethrough
@@ -263,6 +261,7 @@ export function ItemRows({
           markDoneOnOpen={markDoneOnOpenFeeds.has(fi.item.feedId)}
           listLayout={listLayoutFeeds.get(fi.item.feedId)}
           showFavicon={showRowFavicon}
+          showSource={showRowSource}
           // The row hands over the headline it is showing: recomputing it here
           // would miss its per-row reveal and share the rewrite out from under a
           // row the reader had already opened up.
