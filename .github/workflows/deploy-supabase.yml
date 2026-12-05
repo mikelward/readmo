@@ -9,7 +9,7 @@ name: Deploy Supabase
 # Required environment secrets:
 #   - SUPABASE_ACCESS_TOKEN  (Supabase personal access token)
 #   - SUPABASE_PROJECT_REF   (Target Supabase project ref)
-#   - SUPABASE_DB_PASSWORD   (Postgres password for `supabase link` / `db push`)
+#   - SUPABASE_DB_PASSWORD   (Postgres password; `db push` reads it from the env)
 
 on:
   push:
@@ -58,8 +58,10 @@ jobs:
               exit 1
             fi
           done
-          if [ ! -f supabase/config.toml ]; then
+          # CLI v3's `init` writes config.jsonc; v2 wrote config.toml.
+          if [ ! -f supabase/config.toml ] && [ ! -f supabase/config.jsonc ] && [ ! -f supabase/config.json ]; then
             supabase init
           fi
-          supabase link --project-ref "$SUPABASE_PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
+          # v3 ignores `link --password`; `db push` picks up SUPABASE_DB_PASSWORD.
+          supabase link "$SUPABASE_PROJECT_REF"
           make deploy

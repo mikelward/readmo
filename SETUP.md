@@ -46,14 +46,17 @@ variables, function deployment, and the scheduled poller. The frontend
 3. Link the CLI to the project:
    ```sh
    supabase login
-   supabase link --project-ref <your-project-ref>
+   supabase init    # only if supabase/ has no config.toml or config.jsonc
+   supabase link <your-project-ref>
    ```
-   Run `supabase link` **from the repo root** — it writes `supabase/config.toml`
-   relative to the nearest `supabase/` directory, so linking from `$HOME`
-   creates a stray project that the CLI will silently prefer when you later run
-   `make migrate`/`make deploy`, pointing them at the wrong workdir. The
-   `check-link` guard in the `Makefile` will refuse to run if this repo has no
-   local `supabase/config.toml`.
+   Run these **from the repo root**. The CLI resolves the nearest `supabase/`
+   directory, so linking from `$HOME` creates a stray project that the CLI will
+   silently prefer when you later run `make migrate`/`make deploy`, pointing
+   them at the wrong workdir. The `check-link` guard in the `Makefile` will
+   refuse to run if this repo has no local `supabase/config.toml` or
+   `supabase/config.jsonc`. This needs Supabase CLI v3 or later: an older
+   `supabase/config.toml` with an `[inbucket]` section must have it renamed to
+   `[local_smtp]` before v3 will load it.
 
 ---
 
@@ -71,8 +74,9 @@ The migrations live in `supabase/migrations/` and apply in sortable order:
 Apply them:
 
 ```sh
-# Push all pending migrations to the linked project:
-supabase db push
+# Push all pending migrations to the linked project (without --remote, CLI v3
+# targets the local stack):
+supabase db push --remote
 
 # (Local dev alternative — run against a local Postgres in Docker:)
 supabase start
