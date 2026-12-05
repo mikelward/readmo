@@ -546,3 +546,23 @@ describe('FeedPage (header favicon)', () => {
     expect(badge.textContent).toBe('V');
   });
 });
+
+describe('FeedPage (row meta line)', () => {
+  it('leaves the feed name off each row, since the page header names it', async () => {
+    const source = new MockDataSource(`test-${Math.random()}`);
+    renderFeed(source, 'feed-verge');
+    await screen.findByRole('heading', { level: 1, name: 'The Verge' });
+    const metas = await screen.findAllByTestId('item-meta');
+    expect(metas.length).toBeGreaterThan(0);
+    for (const meta of metas) expect(meta).not.toHaveTextContent('The Verge');
+  });
+
+  it('keeps the feed name on rows in the flat Home river', async () => {
+    const source = new MockDataSource(`test-${Math.random()}`);
+    localStorage.setItem(GROUP_BY_FEED_KEY, 'false');
+    resetReadingPrefsCacheForTest();
+    renderWithProviders(<HomePage />, { source });
+    const metas = await screen.findAllByTestId('item-meta');
+    expect(metas.some((m) => /The Verge/.test(m.textContent ?? ''))).toBe(true);
+  });
+});

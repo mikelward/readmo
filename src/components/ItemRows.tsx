@@ -56,6 +56,10 @@ interface Props {
    * across pages. Header rows aren't navigable (keyboard nav targets
    * `.item-row__body`) and aren't swept. */
   groupHeaders?: Map<ItemId, GroupHeader>;
+  /** Show the feed name in each row's meta line. Defaults to on only when
+   * there are no group headers; the single-feed page passes false because its
+   * page header already names the feed. */
+  showSource?: boolean;
   /** Per-feed unread/to-do count for the group-header badge (keyed by feed id).
    * A feed at 0 (or absent) renders no badge. Only meaningful alongside
    * `groupHeaders`. */
@@ -167,6 +171,7 @@ export function ItemRows({
   onOpenReader,
   grayedIds,
   onUndoDismiss,
+  showSource,
 }: Props) {
   const share = useShareItem();
   // Share the DISPLAYED headline, not the raw title, so a spoiler-hidden row
@@ -222,10 +227,11 @@ export function ItemRows({
   // feed's favicon to attribute the interleaved sources — gated on the
   // off-by-default `show-row-favicon` setting.
   const showRowFavicon = showRowFaviconPref && !groupHeaders;
-  // Same for the feed name in the meta line: the section header names the
-  // feed once, so grouped rows leave it out and lead with domain/category/
-  // author (or just the age). Non-grouped rows keep it to attribute sources.
-  const showRowSource = !groupHeaders;
+  // Same for the feed name in the meta line: a section header (grouped) or the
+  // page header (single feed, via `showSource={false}`) names the feed once,
+  // so those rows leave it out and lead with domain/category/author (or just
+  // the age). Rows that mix feeds keep it to attribute their sources.
+  const showRowSource = showSource ?? !groupHeaders;
 
   const renderRow = (fi: FeedItem) => {
     // A grayed row is a cross-device dismiss caught in place: dim + strikethrough

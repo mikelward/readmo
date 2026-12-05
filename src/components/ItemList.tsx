@@ -302,6 +302,10 @@ interface Props {
   /** The current `readmo:item-sort` value, which decides where an in-session
    * pin keeps its place in the body. */
   itemSort?: ItemSort;
+  /** Show the feed name in each row's meta line. The single-feed page passes
+   * false: its header already names the feed. Grouped views drop it on their
+   * own (the section header names it); see ItemRows. */
+  showSource?: boolean;
 }
 
 /** A feed view (home / folder / single feed): sticky toolbar, item rows with
@@ -314,6 +318,7 @@ export function ItemList({
   perFeedLimit,
   onToggleGroupByFeed,
   itemSort = 'newest',
+  showSource,
 }: Props) {
   const ds = useDataSource();
   // Whether this account has linked a newshacker token — gates the reverse
@@ -3593,6 +3598,7 @@ export function ItemList({
               listRef={listRef}
               getRowRef={getRowRef}
               groupHeaders={groupHeaders}
+              showSource={showSource}
               groupCounts={groupByFeed ? adjustedUnreadCounts : undefined}
               onSweepFeed={groupByFeed ? handleSweepFeed : undefined}
               sweepableFeeds={

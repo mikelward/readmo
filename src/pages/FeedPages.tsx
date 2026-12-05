@@ -263,6 +263,7 @@ export function FeedPage() {
         }
         emptyLabel="No items in this feed yet."
         itemSort={itemSort}
+        showSource={false}
       />
     </>
   );
