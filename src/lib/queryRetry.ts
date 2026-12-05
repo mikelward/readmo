@@ -12,11 +12,20 @@
 //
 // Pure + injectable RNG so it unit-tests deterministically.
 
+import { DEFAULTS as BREAKER_DEFAULTS } from './data/requestCircuitBreaker';
+
 /** Max automatic retries for a transient (statusless) query failure. */
 export const MAX_QUERY_RETRIES = 2;
 /** First backoff step; doubles each attempt up to MAX_RETRY_DELAY_MS. */
 export const BASE_RETRY_DELAY_MS = 1_000;
 export const MAX_RETRY_DELAY_MS = 30_000;
+
+/** Substring stamped by supabaseFetch when shedding on an open circuit.
+ * postgrest-js catches fetch rejections and re-wraps them into a plain
+ * `{ message: "Error: Supabase request shed: backend circuit open" }`, which
+ * drops custom properties like `retryAfterMs`, so we also recognize the
+ * wrapped message and wait out the breaker cooldown. */
+const CIRCUIT_OPEN_MESSAGE = 'Supabase request shed: backend circuit open';
 
 /** Pull a numeric HTTP `status` off a PostgREST/Supabase error, if present. */
 export function httpStatusOf(error: unknown): number | undefined {
@@ -46,20 +55,37 @@ function hasErrorCode(error: unknown): boolean {
   return typeof code === 'string' && code.length > 0;
 }
 
+/** Pull a positive `retryAfterMs` hint off a shed error (e.g. circuit-breaker
+ * cooldown remaining), or fall back to the full breaker cooldown when
+ * postgrest-js wrapped the shed error and stripped its `retryAfterMs` field. */
+export function retryAfterMsOf(error: unknown): number | undefined {
+  if (error != null && typeof error === 'object') {
+    if ('retryAfterMs' in error) {
+      const ms = (error as { retryAfterMs: unknown }).retryAfterMs;
+      if (typeof ms === 'number' && Number.isFinite(ms) && ms > 0) return ms;
+    }
+    const msg = (error as { message?: unknown }).message;
+    if (typeof msg === 'string' && msg.includes(CIRCUIT_OPEN_MESSAGE)) {
+      return BREAKER_DEFAULTS.cooldownMs;
+    }
+  }
+  return undefined;
+}
+
 /** True when retrying this error could plausibly succeed (a transient network
- * blip). Any HTTP status error, a server-coded error, a timeout, or a
- * circuit-breaker shed is NOT retriable — retrying those is what turns a
- * failure into a flood. */
+ * blip or a circuit-breaker shed whose cooldown will elapse). Any HTTP status
+ * error, server-coded error, timeout, or caller abort is NOT retriable —
+ * retrying those is what turns a failure into a flood. */
 export function isRetriableError(error: unknown): boolean {
-  // supabaseFetch aborts a hung read with TimeoutError; the circuit breaker
-  // (and a caller cancel) abort with AbortError. Match by name so a plain-Error
-  // shape (some runtimes) is caught too. Neither should be retried.
+  // supabaseFetch aborts a hung read with TimeoutError; a caller cancel aborts
+  // with AbortError. Match by name so a plain-Error shape (some runtimes) is
+  // caught too. Neither should be retried.
   const name = errorName(error);
   if (name === 'TimeoutError' || name === 'AbortError') return false;
   const status = httpStatusOf(error);
   if (status != null && status >= 400) return false; // 4xx and 5xx: don't retry
   if (hasErrorCode(error)) return false; // server-processed error, not a blip
-  return true; // statusless, codeless → transient network/connection error
+  return true; // statusless, codeless → transient network blip or breaker shed
 }
 
 /** React Query `retry` predicate: bounded retries for transient errors only. */
@@ -67,11 +93,19 @@ export function shouldRetryQuery(failureCount: number, error: unknown): boolean 
   return isRetriableError(error) && failureCount < MAX_QUERY_RETRIES;
 }
 
-/** Capped exponential backoff with jitter (testable core; inject `rand`). */
+/** Capped exponential backoff with jitter (testable core; inject `rand`).
+ * When `error` carries a positive `retryAfterMs` (e.g. remaining circuit-breaker
+ * cooldown), wait at least that long plus small jitter so the retry lands after
+ * the cooldown rather than burning the retry budget while still shed. */
 export function computeRetryDelay(
   failureCount: number,
   rand: () => number = Math.random,
+  error?: unknown,
 ): number {
+  const retryAfter = retryAfterMsOf(error);
+  if (retryAfter !== undefined) {
+    return Math.min(MAX_RETRY_DELAY_MS, Math.round(retryAfter + 100 + 400 * rand()));
+  }
   const exp = BASE_RETRY_DELAY_MS * 2 ** Math.max(0, failureCount);
   const capped = Math.min(MAX_RETRY_DELAY_MS, exp);
   // Jitter across the upper half of the window so retries from many
@@ -79,9 +113,7 @@ export function computeRetryDelay(
   return Math.round(capped / 2 + (capped / 2) * rand());
 }
 
-/** React Query `retryDelay` (signature `(failureCount, error) => number`; the
- * error arg is unused). Kept separate from {@link computeRetryDelay} so the RNG
- * injection point can't collide with React Query's second argument. */
-export function retryDelayMs(failureCount: number): number {
-  return computeRetryDelay(failureCount);
+/** React Query `retryDelay` (signature `(failureCount, error) => number`). */
+export function retryDelayMs(failureCount: number, error?: unknown): number {
+  return computeRetryDelay(failureCount, Math.random, error);
 }

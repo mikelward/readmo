@@ -69,6 +69,20 @@ describe('RequestCircuitBreaker — failure trip + recovery', () => {
     expect(breaker.getState()).toBe('open');
     expect(breaker.shouldAllow()).toBeNull();
   });
+
+  it('reports remaining cooldown while open and 0 otherwise', () => {
+    const { breaker, clock } = makeBreaker(); // cooldownMs 5_000
+    expect(breaker.remainingCooldownMs()).toBe(0);
+    for (let i = 0; i < 3; i++) breaker.settle(admit(breaker), false);
+    expect(breaker.remainingCooldownMs()).toBe(5_000);
+    clock.t += 2_200;
+    expect(breaker.remainingCooldownMs()).toBe(2_800);
+    clock.t += 3_000;
+    expect(breaker.remainingCooldownMs()).toBe(0);
+    // Half-open probe in flight → 0
+    admit(breaker);
+    expect(breaker.remainingCooldownMs()).toBe(0);
+  });
 });
 
 describe('RequestCircuitBreaker — stale in-flight requests (generations)', () => {

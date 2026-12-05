@@ -56,6 +56,11 @@ export const OPEN_MODE_SNAPSHOT_KEY = 'readmo:feed-open-modes';
 // of a departing user's data (SPEC/AGENTS: the outbox is flushed-or-discarded on
 // sign-out — leaving it would replay one user's writes under another's scope).
 export const OUTBOX_SUFFIX = ':outbox';
+// Suffix SupabaseDataSource appends to the item-state key for its persisted
+// incremental-sync cursor. Defined here so clearUserCaches purges it with the
+// rest of a departing user's data (guardrail #8 — never carry one user's
+// cursor into another account on a shared device).
+export const ITEM_STATE_CURSOR_SUFFIX = ':cursor';
 // The uid that last booted the app, so a boot can detect an account switch that
 // completed via a full-page redirect/reload (no in-tab transition observed).
 const LAST_UID_KEY = 'readmo:last-uid';
@@ -93,6 +98,11 @@ export function itemStateKey(uid: string | null): string {
 /** Offline item-state outbox key for a user (item-state key + suffix). */
 export function outboxKey(uid: string | null): string {
   return `${itemStateKey(uid)}${OUTBOX_SUFFIX}`;
+}
+
+/** Persisted incremental item_state sync cursor key for a user. */
+export function itemStateCursorKey(uid: string | null): string {
+  return `${itemStateKey(uid)}${ITEM_STATE_CURSOR_SUFFIX}`;
 }
 
 // The sign-out marker is a THREE-STATE flag tracking the sign-out episode's
@@ -246,6 +256,7 @@ export async function clearUserCaches(uid: string | null): Promise<void> {
     window.localStorage.removeItem(rqCacheKey(uid));
     window.localStorage.removeItem(itemStateKey(uid));
     window.localStorage.removeItem(outboxKey(uid));
+    window.localStorage.removeItem(itemStateCursorKey(uid));
     // Global (not uid-scoped), but subscription-derived — purge it so a departing
     // user's collapsed feeds don't carry into the next account on a shared device.
     window.localStorage.removeItem(COLLAPSED_FEEDS_KEY);
@@ -273,6 +284,7 @@ export async function clearUserCaches(uid: string | null): Promise<void> {
     window.localStorage.removeItem(rqCacheKey(uid));
     window.localStorage.removeItem(itemStateKey(uid));
     window.localStorage.removeItem(outboxKey(uid));
+    window.localStorage.removeItem(itemStateCursorKey(uid));
     window.localStorage.removeItem(COLLAPSED_FEEDS_KEY);
     window.localStorage.removeItem(REVEALED_SPOILERS_KEY);
     window.localStorage.removeItem(OPEN_MODE_SNAPSHOT_KEY);

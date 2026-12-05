@@ -90,8 +90,28 @@ describe('computeRetryDelay', () => {
     expect(computeRetryDelay(100, () => 1)).toBeLessThanOrEqual(MAX_RETRY_DELAY_MS);
   });
 
-  it('retryDelayMs (React Query wrapper) ignores the unused error arg', () => {
-    // RQ calls it as (failureCount, error); the wrapper takes only failureCount.
+  it('retryDelayMs forwards retryAfterMs on shed errors so retries wait out the breaker cooldown', () => {
+    const shed = Object.assign(new Error('Supabase request shed: backend circuit open'), {
+      retryAfterMs: 10_000,
+    });
+    expect(computeRetryDelay(0, () => 0, shed)).toBe(10_100);
+    expect(computeRetryDelay(0, () => 1, shed)).toBe(10_500);
+    // Clamped to MAX_RETRY_DELAY_MS even if retryAfterMs is huge.
+    const huge = Object.assign(new Error('shed'), { retryAfterMs: 999_999 });
+    expect(computeRetryDelay(0, () => 1, huge)).toBe(MAX_RETRY_DELAY_MS);
+    // Zero/negative/non-numeric retryAfterMs falls back to normal exponential backoff.
+    expect(computeRetryDelay(0, () => 1, { retryAfterMs: 0 })).toBe(BASE_RETRY_DELAY_MS);
+    expect(computeRetryDelay(0, () => 1, { retryAfterMs: -50 })).toBe(BASE_RETRY_DELAY_MS);
+    expect(retryDelayMs(0, shed)).toBeGreaterThanOrEqual(10_100);
+    expect(retryDelayMs(0, shed)).toBeLessThanOrEqual(10_500);
+    // postgrest-js wraps fetch rejections into a plain Error carrying only the
+    // message (dropping custom properties) — must still wait out the cooldown.
+    const wrapped = new Error('Error: Supabase request shed: backend circuit open');
+    expect(computeRetryDelay(0, () => 0, wrapped)).toBe(10_100);
+    expect(computeRetryDelay(0, () => 1, wrapped)).toBe(10_500);
+  });
+
+  it('retryDelayMs uses exponential backoff when error has no retryAfterMs', () => {
     expect(retryDelayMs(0)).toBeGreaterThanOrEqual(BASE_RETRY_DELAY_MS / 2);
     expect(retryDelayMs(0)).toBeLessThanOrEqual(BASE_RETRY_DELAY_MS);
   });
