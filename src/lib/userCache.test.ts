@@ -7,6 +7,7 @@ import {
   COLLAPSED_FEEDS_KEY,
   OPEN_MODE_SNAPSHOT_KEY,
   REVEALED_SPOILERS_KEY,
+  itemStateCursorKey,
   itemStateKey,
   markExplicitSignOut,
   outboxKey,
@@ -37,6 +38,9 @@ describe('cache key derivation', () => {
     // The outbox key must match SupabaseDataSource's `${stateKey}:outbox`.
     expect(outboxKey('u1')).toBe('readmo:item-state:v2:u1:outbox');
     expect(outboxKey(null)).toBe('readmo:item-state:v2:outbox');
+    // The cursor key must match SupabaseDataSource's `${stateKey}:cursor`.
+    expect(itemStateCursorKey('u1')).toBe('readmo:item-state:v2:u1:cursor');
+    expect(itemStateCursorKey(null)).toBe('readmo:item-state:v2:cursor');
   });
 });
 
@@ -48,8 +52,10 @@ describe('clearUserCaches', () => {
     window.localStorage.setItem(rqCacheKey('u1'), 'blob');
     window.localStorage.setItem(itemStateKey('u1'), 'state');
     window.localStorage.setItem(outboxKey('u1'), 'queued-writes');
+    window.localStorage.setItem(itemStateCursorKey('u1'), '{"cursor":"2026-01-01T00:00:00Z","fullAt":1}');
     window.localStorage.setItem(rqCacheKey('u2'), 'keep'); // another user's data
     window.localStorage.setItem(outboxKey('u2'), 'keep'); // another user's outbox
+    window.localStorage.setItem(itemStateCursorKey('u2'), 'keep'); // another user's cursor
     window.localStorage.setItem(COLLAPSED_FEEDS_KEY, '["feed-1"]'); // subscription-derived
     window.localStorage.setItem(REVEALED_SPOILERS_KEY, '["item-1"]'); // ditto
     window.localStorage.setItem(
@@ -64,8 +70,9 @@ describe('clearUserCaches', () => {
 
     expect(window.localStorage.getItem(rqCacheKey('u1'))).toBeNull();
     expect(window.localStorage.getItem(itemStateKey('u1'))).toBeNull();
-    // The departing user's queued offline writes are purged too.
+    // The departing user's queued offline writes and sync cursor are purged too.
     expect(window.localStorage.getItem(outboxKey('u1'))).toBeNull();
+    expect(window.localStorage.getItem(itemStateCursorKey('u1'))).toBeNull();
     // The collapsed-feeds set is subscription-derived, so it must not survive an
     // account change on a shared device (guardrail #8). The revealed-spoilers
     // set names items one account subscribed to and chose to look at — same
@@ -77,6 +84,7 @@ describe('clearUserCaches', () => {
     // A different user's persisted data is untouched.
     expect(window.localStorage.getItem(rqCacheKey('u2'))).toBe('keep');
     expect(window.localStorage.getItem(outboxKey('u2'))).toBe('keep');
+    expect(window.localStorage.getItem(itemStateCursorKey('u2'))).toBe('keep');
     expect(del).toHaveBeenCalledWith('readmo-data');
     expect(del).toHaveBeenCalledWith('readmo-images');
     expect(del).toHaveBeenCalledWith('readmo-favicons');

@@ -21,7 +21,7 @@ import type { MirrorPayload } from '../newshackerSync';
 import type { SyncedSettings } from '../settingsSync';
 import { getSupabase } from '../supabase/client';
 import { confirmBackendReachable } from '../networkStatus';
-import { OUTBOX_SUFFIX } from '../userCache';
+import { ITEM_STATE_CURSOR_SUFFIX, OUTBOX_SUFFIX } from '../userCache';
 import { isGoogleNewsFeedUrl } from '../googleNews';
 import { ItemStateStore, localStoragePersistence } from './itemState';
 import { decodeXmlEntities } from './xmlEntities';
@@ -491,16 +491,28 @@ export class SupabaseDataSource implements DataSource {
    * executes it strictly later — without assuming client start order matches the
    * server's execution order (which HTTP/2 / server queueing can reorder). */
   private hydrationChain: Promise<void> = Promise.resolve();
-  /** Newest `updated_at` (an ISO string, server-assigned) this session has seen
+  /** How long a persisted incremental cursor is trusted across cold boots
+   * before running one full reconciliation read (24 hours). Keeps routine PWA
+   * cold launches on a single indexed delta query while still periodically
+   * re-establishing the "absent = gone" invariant. */
+  private static readonly CURSOR_FULL_REFRESH_MS = 24 * 60 * 60 * 1000;
+  /** Tolerance for clock skew when validating a persisted `fullAt` stamp. */
+  private static readonly CURSOR_FUTURE_SKEW_MS = 10 * 60 * 1000;
+  /** Per-user localStorage key for the persisted incremental sync cursor
+   * (`${stateKey}${ITEM_STATE_CURSOR_SUFFIX}`), purged by `clearUserCaches`
+   * on sign-out / account switch (guardrail #8). */
+  private readonly cursorKey: string;
+  /** Epoch ms of the last completed full item_state read, persisted alongside
+   * {@link itemStateCursor} so cold boots re-reconcile once per 24 hours. */
+  private lastFullReadAt: number | null = null;
+  /** Newest `updated_at` (an ISO string, server-assigned) this client has seen
    * in item_state, or null before the first successful FULL read. Non-null means
    * the next hydrate can pull incrementally.
    *
-   * Deliberately in memory, not persisted. A cold boot therefore always does one
-   * full read, which is what re-establishes the "a row absent from the response
-   * is gone" invariant that incremental reads cannot check — so drift can never
-   * outlive a session, and there is no per-user cursor to key or purge on an
-   * account switch (guardrail #8). The reported symptom is per-FOCUS latency,
-   * and every focus after boot is incremental. */
+   * Persisted per user under {@link cursorKey} (cleared on user change /
+   * sign-out by `userCache.clearUserCaches`) and re-validated against
+   * {@link CURSOR_FULL_REFRESH_MS} so cold mobile PWA launches pull only what
+   * changed instead of re-scanning the entire item_state history every time. */
   private itemStateCursor: string | null = null;
   /** Set once the boot pinned-first read has been attempted, so it runs at most
    * once a session (see {@link applyPinnedPrime}). Every later hydration is
@@ -548,7 +560,32 @@ export class SupabaseDataSource implements DataSource {
 
   constructor(stateKey = 'readmo:item-state', client?: SupabaseClient) {
     this.sb = client ?? getSupabase();
-    this.stateStore = new ItemStateStore(localStoragePersistence(stateKey));
+    this.cursorKey = `${stateKey}${ITEM_STATE_CURSOR_SUFFIX}`;
+    const basePersistence = localStoragePersistence(stateKey);
+    // Pair every state-map write with THIS instance's own cursor (or clear it
+    // if this instance has none). If two tabs share localStorage and an older
+    // tab overwrites the map via a local mutation, the newer tab's cursor is
+    // rolled back to match the older map rather than stranding the next cold
+    // boot on a mismatched (older map, newer cursor) pair.
+    this.stateStore = new ItemStateStore({
+      load: () => basePersistence.load(),
+      save: (map) => {
+        const ok = basePersistence.save(map) !== false;
+        if (ok) this.syncPersistedCursor();
+        return ok;
+      },
+    });
+    if (this.stateStore.hasEntries()) {
+      const persisted = this.loadPersistedCursor();
+      if (persisted) {
+        this.itemStateCursor = persisted.cursor;
+        this.lastFullReadAt = persisted.fullAt;
+      }
+    } else {
+      // No local state to apply a delta on top of: drop any stale cursor so
+      // boot runs a full read and rebuilds the store from scratch.
+      this.clearPersistedCursor();
+    }
 
     // Durable write-through via the offline outbox: triage toggles apply to the
     // store optimistically (instant UI) and are queued here for delivery to the
@@ -693,7 +730,7 @@ export class SupabaseDataSource implements DataSource {
     // feed/library read waiting out its bounded cold hydration, painting
     // default done/opened flags it currently waits to get right (see
     // ensureHydratedForRead).
-    if (this.stateStore.hasEntries()) {
+    if (this.stateStore.hasEntries() && this.itemStateCursor === null) {
       void this.primePinnedState().catch((err) => {
         // Non-fatal by construction: the full hydration chained behind this one
         // reads every row anyway, so the only loss is the head start. Logged
@@ -961,6 +998,9 @@ export class SupabaseDataSource implements DataSource {
     // declines to advance at all rather than risk stepping over an update it
     // missed between pages; the cursor simply stays put and the next read
     // re-covers the ground.
+    if (!partial) {
+      this.lastFullReadAt = Date.now();
+    }
     if (!cappedFullRead || fullReadCap !== null) {
       this.advanceItemStateCursor(rows, fullReadCap);
     }
@@ -1020,6 +1060,7 @@ export class SupabaseDataSource implements DataSource {
       if (isMissingColumnError(err)) {
         this.updatedAtUnsupported = true;
         this.itemStateCursor = null;
+        this.clearPersistedCursor();
         return null;
       }
       // Otherwise non-fatal: the full read still runs, it just won't advance the
@@ -1160,6 +1201,7 @@ export class SupabaseDataSource implements DataSource {
         if (!this.updatedAtUnsupported && isMissingColumnError(err)) {
           this.updatedAtUnsupported = true;
           this.itemStateCursor = null;
+          this.clearPersistedCursor();
           return this.readItemStateFull();
         }
         throw err;
@@ -1231,6 +1273,7 @@ export class SupabaseDataSource implements DataSource {
       if (isMissingColumnError(err)) {
         this.updatedAtUnsupported = true;
         this.itemStateCursor = null;
+        this.clearPersistedCursor();
         return null;
       }
       // Any other failure: let the caller's full read surface it, rather than
@@ -1271,6 +1314,98 @@ export class SupabaseDataSource implements DataSource {
     // method exists to avoid, and a full read of an empty table is one cheap
     // round trip anyway.
     this.itemStateCursor = newest;
+    // Only advance the durable cursor on disk when the hydrated item_state
+    // snapshot itself persisted cleanly — otherwise a quota failure on the
+    // larger state map could leave a newer cursor next to an older map, causing
+    // the next cold boot's delta to skip rows that never reached disk.
+    if (newest !== null && this.stateStore.isPersisted()) {
+      this.syncPersistedCursor();
+    }
+  }
+
+  /** Write this instance's current cursor (or remove the key if none) so the
+   * persisted cursor always matches the snapshot written to localStorage. */
+  private syncPersistedCursor(): void {
+    if (this.itemStateCursor !== null) {
+      this.persistCursor(this.itemStateCursor, this.lastFullReadAt ?? Date.now());
+    } else {
+      this.clearPersistedCursor();
+    }
+  }
+
+  /** Read the persisted per-user cursor from localStorage, returning null if
+   * absent, corrupt, or past the 24h full-reconciliation window. */
+  private loadPersistedCursor(): { cursor: string; fullAt: number } | null {
+    try {
+      const storage = typeof window !== 'undefined' ? window.localStorage : undefined;
+      if (!storage) return null;
+      const raw = storage.getItem(this.cursorKey);
+      if (!raw) return null;
+      const parsed: unknown = JSON.parse(raw);
+      if (
+        !parsed ||
+        typeof parsed !== 'object' ||
+        typeof (parsed as { cursor?: unknown }).cursor !== 'string' ||
+        typeof (parsed as { fullAt?: unknown }).fullAt !== 'number'
+      ) {
+        return null;
+      }
+      const { cursor, fullAt } = parsed as { cursor: string; fullAt: number };
+      if (!Number.isFinite(fullAt) || Number.isNaN(Date.parse(cursor))) {
+        return null;
+      }
+      const now = Date.now();
+      if (
+        now - fullAt > SupabaseDataSource.CURSOR_FULL_REFRESH_MS ||
+        fullAt > now + SupabaseDataSource.CURSOR_FUTURE_SKEW_MS
+      ) {
+        return null;
+      }
+      return { cursor, fullAt };
+    } catch (err) {
+      // Storage unavailable (incl. SecurityError on getter) or corrupt JSON —
+      // fall back to a full read safely.
+      console.debug(
+        '[readmo] failed to load persisted item_state cursor:',
+        err instanceof Error ? err.message : String(err),
+      );
+      return null;
+    }
+  }
+
+  /** Best-effort persist of the per-user cursor. Failure only costs a full
+   * read on the next cold boot. */
+  private persistCursor(cursor: string, fullAt: number): void {
+    try {
+      const storage = typeof window !== 'undefined' ? window.localStorage : undefined;
+      if (!storage) return;
+      storage.setItem(
+        this.cursorKey,
+        JSON.stringify({ cursor, fullAt }),
+      );
+    } catch (err) {
+      // Quota exceeded or storage denied — non-fatal; next cold boot falls back
+      // to a full read.
+      console.debug(
+        '[readmo] failed to persist item_state cursor:',
+        err instanceof Error ? err.message : String(err),
+      );
+    }
+  }
+
+  /** Best-effort removal of the persisted per-user cursor. */
+  private clearPersistedCursor(): void {
+    try {
+      const storage = typeof window !== 'undefined' ? window.localStorage : undefined;
+      if (!storage) return;
+      storage.removeItem(this.cursorKey);
+    } catch (err) {
+      // Storage unavailable/denied (incl. SecurityError on getter) — non-fatal.
+      console.debug(
+        '[readmo] failed to clear persisted item_state cursor:',
+        err instanceof Error ? err.message : String(err),
+      );
+    }
   }
 
   /** Epoch ms of the last successful server item_state pull, or null until the

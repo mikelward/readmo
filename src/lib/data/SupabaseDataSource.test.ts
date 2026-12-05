@@ -3736,6 +3736,195 @@ describe('item_state incremental hydrate (0070 cursor)', () => {
     await env.ds.resyncState();
     expect(env.take().every((r) => !r.delta)).toBe(true);
   });
+
+  function stubWindowStorage(): Map<string, string> {
+    const store = new Map<string, string>();
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => { store.set(k, v); },
+        removeItem: (k: string) => { store.delete(k); },
+      },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+    return store;
+  }
+
+  it('persists the cursor so a cold boot within 24h starts with an incremental delta', async () => {
+    stubWindowStorage();
+    try {
+      const env = setupCursor();
+      await env.ds.resyncState();
+      env.take();
+
+      // Another device pins an item while the app is closed.
+      env.fake.store.item_state.push(
+        mkState('i6', { pinned: true, pinned_at: iso(0), updated_at: iso(0) }),
+      );
+
+      // Cold boot on the same user's storageKey: must NOT re-scan the full table
+      // or run a separate pinned-prime read — just one incremental delta.
+      const cold = new SupabaseDataSource(
+        'readmo:item-state:test',
+        env.fake.client as unknown as SupabaseClient,
+      );
+      await cold.resyncState();
+      const bootReads = env.take();
+      expect(bootReads.length).toBeGreaterThan(0);
+      expect(bootReads.every((r) => r.delta)).toBe(true);
+      expect(cold.stateStore.get('i6')?.pinned).toBe(true);
+      expect(cold.stateStore.get('i2')?.pinned).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('falls back to a full read on cold boot when the persisted cursor is older than 24h or local state is empty', async () => {
+    const store = stubWindowStorage();
+    try {
+      const env = setupCursor();
+      await env.ds.resyncState();
+      env.take();
+
+      // Case 1: cursor fullAt aged past 24h → full read on next cold boot.
+      const raw = store.get('readmo:item-state:test:cursor');
+      expect(raw).toBeDefined();
+      const parsed = JSON.parse(raw!) as { cursor: string; fullAt: number };
+      store.set(
+        'readmo:item-state:test:cursor',
+        JSON.stringify({ ...parsed, fullAt: Date.now() - 25 * 60 * 60 * 1000 }),
+      );
+      const staleBoot = new SupabaseDataSource(
+        'readmo:item-state:test',
+        env.fake.client as unknown as SupabaseClient,
+      );
+      await staleBoot.resyncState();
+      const staleReads = env.take();
+      // First read is the boot pinned prime (since cursor was rejected as stale),
+      // followed by the full read's high-water probe + page.
+      expect(staleReads.some((r) => r.cols === 'updated_at' && !r.delta)).toBe(true);
+      expect(staleReads.some((r) => r.cols && r.cols.includes('item_id') && !r.delta)).toBe(true);
+
+      // Case 2: local item_state cleared while cursor key lingered → full read.
+      store.delete('readmo:item-state:test');
+      const emptyBoot = new SupabaseDataSource(
+        'readmo:item-state:test',
+        env.fake.client as unknown as SupabaseClient,
+      );
+      await emptyBoot.resyncState();
+      const emptyReads = env.take();
+      expect(emptyReads[0].cols).toBe('updated_at');
+      expect(emptyReads[0].delta).toBe(false);
+      expect(emptyReads[1].delta).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('does not advance the persisted cursor when saving the item_state snapshot fails', async () => {
+    const store = new Map<string, string>();
+    let failStateSave = false;
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          if (failStateSave && k === 'readmo:item-state:test') {
+            throw new DOMException('QuotaExceededError', 'QuotaExceededError');
+          }
+          store.set(k, v);
+        },
+        removeItem: (k: string) => { store.delete(k); },
+      },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+    try {
+      const env = setupCursor();
+      await env.ds.resyncState();
+      env.take();
+      const firstCursor = store.get('readmo:item-state:test:cursor');
+      expect(firstCursor).toBeDefined();
+
+      // Now simulate localStorage quota failing ONLY for the larger state map
+      // while the tiny cursor key would still fit.
+      failStateSave = true;
+      const newer = iso(0);
+      env.fake.store.item_state.push(
+        mkState('i6', { pinned: true, pinned_at: newer, updated_at: newer }),
+      );
+      await env.ds.resyncState();
+
+      // The durable cursor on disk must NOT have advanced past the unsaved map.
+      expect(store.get('readmo:item-state:test:cursor')).toBe(firstCursor);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('degrades gracefully when accessing window.localStorage throws SecurityError', async () => {
+    const fakeWindow = {
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    Object.defineProperty(fakeWindow, 'localStorage', {
+      get() {
+        throw new DOMException('storage denied', 'SecurityError');
+      },
+    });
+    vi.stubGlobal('window', fakeWindow);
+    try {
+      const env = setupCursor();
+      await env.ds.resyncState();
+      expect(env.state()['i2']?.pinned).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('rolls back the persisted cursor when a stale tab overwrites the shared state map', async () => {
+    const store = stubWindowStorage();
+    try {
+      // Tab A and Tab B both boot from the same initial state (at T1).
+      const env = setupCursor();
+      await env.ds.resyncState();
+      env.take();
+      const tabB = new SupabaseDataSource(
+        'readmo:item-state:test',
+        env.fake.client as unknown as SupabaseClient,
+      );
+      await tabB.resyncState();
+      env.take();
+      const cursorT1 = store.get('readmo:item-state:test:cursor');
+      expect(cursorT1).toBeDefined();
+
+      // Another device pins i6 much later (well past the 60s overlap).
+      const t2 = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+      env.fake.store.item_state.push(
+        mkState('i6', { pinned: true, pinned_at: t2, updated_at: t2 }),
+      );
+      // Tab A syncs i6 and advances the persisted cursor to T2.
+      await env.ds.resyncState();
+      env.take();
+      expect(store.get('readmo:item-state:test:cursor')).not.toBe(cursorT1);
+
+      // Stale Tab B (does NOT have i6) makes a local mutation, overwriting the
+      // shared state map in localStorage — it must also roll the persisted
+      // cursor back to T1 so the next cold boot does not skip i6.
+      tabB.stateStore.set('i1', 'favorite', true);
+      expect(store.get('readmo:item-state:test:cursor')).toBe(cursorT1);
+
+      // Cold boot reads Tab B's map + Tab B's cursor (T1) and recovers i6.
+      const cold = new SupabaseDataSource(
+        'readmo:item-state:test',
+        env.fake.client as unknown as SupabaseClient,
+      );
+      await cold.resyncState();
+      expect(cold.stateStore.get('i6')?.pinned).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('item_state incremental hydrate — window/cursor agreement', () => {

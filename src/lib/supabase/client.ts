@@ -431,12 +431,16 @@ export function supabaseFetch(
       // admitted (probe closed the circuit) or shed (probe re-opened it).
       return probeWait.then(() => supabaseFetch(input, init));
     }
-    // Open + cooling down: shed with a RETRIABLE statusless error (queryRetry
-    // treats it as a transient blip — NOT an AbortError) so a real outage fails
-    // fast but recovers on the next refetch. Sheds never reach the network, so
-    // retrying them adds no DB load.
+    // Open + cooling down: shed with a RETRIABLE statusless error carrying the
+    // remaining cooldown (`retryAfterMs`), so React Query schedules its retry
+    // right after the cooldown elapses rather than burning both retries inside
+    // the 10s window and stranding the screen on the raw shed message. Sheds
+    // never reach the network, so retrying them adds no DB load.
+    const retryAfterMs = requestBreaker.remainingCooldownMs();
     return Promise.reject(
-      new Error('Supabase request shed: backend circuit open'),
+      Object.assign(new Error('Supabase request shed: backend circuit open'), {
+        retryAfterMs,
+      }),
     );
   }
   return boundedReadFetch(input, init).then(

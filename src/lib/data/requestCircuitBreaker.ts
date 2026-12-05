@@ -88,6 +88,13 @@ export class RequestCircuitBreaker {
     return this.state;
   }
 
+  /** Milliseconds remaining before an open circuit admits a half-open probe,
+   *  or 0 when not cooling down. */
+  remainingCooldownMs(): number {
+    if (this.state !== 'open') return 0;
+    return Math.max(0, this.cooldownMs - (this.now() - this.openedAt));
+  }
+
   /**
    * Call before issuing a request. Returns a ticket to pass back to settle()
    * when it resolves, or `null` when the request should be SHED (the breaker is

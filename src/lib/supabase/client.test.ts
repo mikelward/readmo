@@ -1031,4 +1031,29 @@ describe('supabaseFetch', () => {
     expect(patch.status).toBe(500);
     expect(fetchMock.mock.calls.length).toBe(callsBeforeWrites + 2);
   });
+
+  it('attaches remaining cooldown as retryAfterMs when shedding an open circuit', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 500 })));
+    for (let i = 0; i < 6; i++) {
+      await supabaseFetch('https://x.supabase.co/rest/v1/rpc/feed_items', {
+        method: 'POST',
+        body: '{}',
+      });
+    }
+    let caught: unknown;
+    try {
+      await supabaseFetch('https://x.supabase.co/rest/v1/rpc/feed_items', {
+        method: 'POST',
+        body: '{}',
+      });
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).message).toMatch(/circuit open/i);
+    const retryAfterMs = (caught as { retryAfterMs?: unknown }).retryAfterMs;
+    expect(typeof retryAfterMs).toBe('number');
+    expect(retryAfterMs as number).toBeGreaterThan(0);
+    expect(retryAfterMs as number).toBeLessThanOrEqual(10_000);
+  });
 });

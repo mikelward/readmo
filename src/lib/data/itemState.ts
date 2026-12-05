@@ -176,7 +176,9 @@ export type MutationListener = (
  * (and every UI hook above it) stays identical. */
 export interface StatePersistence {
   load(): Record<ItemId, ItemState>;
-  save(map: Record<ItemId, ItemState>): void;
+  /** Returns `false` when persistence failed (e.g. quota exceeded); `true` or
+   * `void` means the snapshot was durably saved (or no-op in memory). */
+  save(map: Record<ItemId, ItemState>): boolean | void;
 }
 
 /**
@@ -191,6 +193,7 @@ type UndoBatch = Array<[ItemId, ItemState | null]>;
 
 export class ItemStateStore {
   private map: Record<ItemId, ItemState>;
+  private lastSaveOk = true;
   private listeners = new Set<StateListener>();
   private mutationListeners = new Set<MutationListener>();
   private syncedListeners = new Set<() => void>();
@@ -467,7 +470,7 @@ export class ItemStateStore {
         if (st && !st.done && !st.hidden) this.invalidateUndoEntry(id);
       }
     }
-    this.persistence.save(this.map);
+    this.lastSaveOk = this.persistence.save(this.map) !== false;
     this.emit();
     // Distinct from `emit()`: fires only when a hydrate/cross-device sync
     // actually changed the map (never on a local mutation, and never on a no-op
@@ -477,6 +480,12 @@ export class ItemStateStore {
     // article not in the loaded window), so the feed must reconcile with the
     // server. See useFeedInvalidation.
     for (const l of this.hydratedListeners) l();
+  }
+
+  /** Whether the most recent persistence write succeeded. Used to keep the
+   * durable incremental sync cursor from advancing past an unsaved snapshot. */
+  isPersisted(): boolean {
+    return this.lastSaveOk;
   }
 
   set(
@@ -794,11 +803,13 @@ export function localStoragePersistence(key: string): StatePersistence {
       }
     },
     save(map) {
-      if (!hasWindow) return;
+      if (!hasWindow) return false;
       try {
         window.localStorage.setItem(key, JSON.stringify(map));
+        return true;
       } catch {
         // quota / privacy-mode failures are non-fatal
+        return false;
       }
     },
   };
