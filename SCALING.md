@@ -30,6 +30,12 @@ to act) and the action.
   now decides whether another page exists from whether the last page came back
   full. See `0014_feed_items_drop_total_count.sql`.
 
+- **Indexed the orphan-feed reaper's kept-state check** (`0078`). The poller's
+  `reap_orphan_feeds()` ran every 5 minutes and, lacking an index on
+  `item_state(item_id)`, scanned all of `item_state` once per unsubscribed
+  feed. It was 58% of all database time (1.6 s mean, 8 s worst) before the
+  partial index on `item_id where pinned or favorite or done`.
+
 ---
 
 ## Database compute tier
