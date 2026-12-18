@@ -3,6 +3,7 @@ import { lazy, Suspense, type ReactNode } from 'react';
 import { AppHeader } from './components/AppHeader';
 import { AppUpdateWatcher } from './components/AppUpdateWatcher';
 import { ScrollToTop } from './components/ScrollToTop';
+import { PageTransition } from './components/PageTransition';
 import { ListScrollRestore } from './components/ListScrollRestore';
 import { KeyboardShortcutsOverlay } from './components/KeyboardShortcutsOverlay';
 import { FeedBarProvider } from './components/FeedBarContext';
@@ -122,64 +123,69 @@ export default function App() {
       <ScrollToTop />
       <ListScrollRestore />
       <AppHeader />
-      <main className="app-main">
-        <Suspense fallback={null}>
-          <Routes>
-            <Route path="/signin" element={<SignInPage />} />
-            {/* Open to everyone (no auth gate) — informational, no user data. */}
-            <Route path="/about" element={<AboutPage />} />
-            {/* Open to everyone (no auth gate) — policy text only, no user data. */}
-            <Route path="/legal" element={<LegalPage />} />
-            {/* Open to everyone (no auth gate) — diagnostics only, no secrets. */}
-            <Route path="/debug" element={<DebugPage />} />
-            {/* Open to everyone (no auth gate) — scroll-jump timeline, no secrets. */}
-            <Route path="/debug/scroll" element={<ScrollDiagPage />} />
-            <Route
-              path="/*"
-              element={
-                <RequireAuth>
-                  <Routes>
-                    <Route path="/" element={<HomePage />} />
-                    <Route path="/folder/:name" element={<FolderPage />} />
-                    <Route path="/feed/:feedId" element={<FeedPage />} />
-                    <Route path="/pinned" element={<PinnedPage />} />
-                    <Route path="/favorites" element={<FavoritesPage />} />
-                    <Route path="/done" element={<DonePage />} />
-                    <Route path="/opened" element={<OpenedPage />} />
-                    <Route path="/offline" element={<OfflinePage />} />
-                    <Route path="/item/:id" element={<ItemPage />} />
-                    <Route path="/search" element={<SearchPage />} />
-                    <Route path="/settings" element={<SettingsPage />} />
-                    {/* Signed-in routes; the pages gate on the `admin`
-                        capability and the server enforces every read/write. */}
-                    <Route path="/admin" element={<AdminPage />} />
-                    <Route path="/admin/users" element={<AdminUsersPage />} />
-                    <Route
-                      path="/admin/users/:email/feeds"
-                      element={<AdminUserFeedsPage />}
-                    />
-                    <Route path="/admin/feeds" element={<AdminFeedsPage />} />
-                    <Route path="/admin/ai" element={<AiCallsPage />} />
-                    <Route
-                      path="/admin/feeds/:feedId/users"
-                      element={<AdminFeedUsersPage />}
-                    />
-                    <Route
-                      path="/feeds"
-                      element={
-                        <LazyRouteBoundary>
-                          <FeedsPage />
-                        </LazyRouteBoundary>
-                      }
-                    />
-                    <Route path="*" element={<NotFoundPage />} />
-                  </Routes>
-                </RequireAuth>
-              }
-            />
-          </Routes>
-        </Suspense>
-      </main>
+      {/* Outside PageTransition, which remounts each screen: inside, a new
+          screen's lazy chunk would blank it mid-slide; out here, React keeps
+          the old screen until the chunk arrives. */}
+      <Suspense fallback={<main className="app-main" />}>
+        <PageTransition>
+          <main className="app-main">
+            <Routes>
+              <Route path="/signin" element={<SignInPage />} />
+              {/* Open to everyone (no auth gate) — informational, no user data. */}
+              <Route path="/about" element={<AboutPage />} />
+              {/* Open to everyone (no auth gate) — policy text only, no user data. */}
+              <Route path="/legal" element={<LegalPage />} />
+              {/* Open to everyone (no auth gate) — diagnostics only, no secrets. */}
+              <Route path="/debug" element={<DebugPage />} />
+              {/* Open to everyone (no auth gate) — scroll-jump timeline, no secrets. */}
+              <Route path="/debug/scroll" element={<ScrollDiagPage />} />
+              <Route
+                path="/*"
+                element={
+                  <RequireAuth>
+                    <Routes>
+                      <Route path="/" element={<HomePage />} />
+                      <Route path="/folder/:name" element={<FolderPage />} />
+                      <Route path="/feed/:feedId" element={<FeedPage />} />
+                      <Route path="/pinned" element={<PinnedPage />} />
+                      <Route path="/favorites" element={<FavoritesPage />} />
+                      <Route path="/done" element={<DonePage />} />
+                      <Route path="/opened" element={<OpenedPage />} />
+                      <Route path="/offline" element={<OfflinePage />} />
+                      <Route path="/item/:id" element={<ItemPage />} />
+                      <Route path="/search" element={<SearchPage />} />
+                      <Route path="/settings" element={<SettingsPage />} />
+                      {/* Signed-in routes; the pages gate on the `admin`
+                          capability and the server enforces every read/write. */}
+                      <Route path="/admin" element={<AdminPage />} />
+                      <Route path="/admin/users" element={<AdminUsersPage />} />
+                      <Route
+                        path="/admin/users/:email/feeds"
+                        element={<AdminUserFeedsPage />}
+                      />
+                      <Route path="/admin/feeds" element={<AdminFeedsPage />} />
+                      <Route path="/admin/ai" element={<AiCallsPage />} />
+                      <Route
+                        path="/admin/feeds/:feedId/users"
+                        element={<AdminFeedUsersPage />}
+                      />
+                      <Route
+                        path="/feeds"
+                        element={
+                          <LazyRouteBoundary>
+                            <FeedsPage />
+                          </LazyRouteBoundary>
+                        }
+                      />
+                      <Route path="*" element={<NotFoundPage />} />
+                    </Routes>
+                  </RequireAuth>
+                }
+              />
+            </Routes>
+          </main>
+        </PageTransition>
+      </Suspense>
       <KeyboardShortcutsOverlay />
     </FeedBarProvider>
   );

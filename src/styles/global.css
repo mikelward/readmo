@@ -459,6 +459,52 @@ button {
   }
 }
 
+/* Screen transitions (PageTransition): the new screen slides in an
+   eighth of the width while fading in, 250 ms — the Android apps'
+   transition. The old one stays put and fades out, since screens have no
+   background of their own to cover it. The header stays still. */
+::view-transition-group(.rm-page-enter),
+::view-transition-group(.rm-page-exit) {
+  animation-duration: 250ms;
+}
+
+::view-transition-group(rm-header) {
+  z-index: 1;
+}
+
+::view-transition-old(.rm-page-exit) {
+  animation: rm-page-exit 250ms linear both;
+}
+
+::view-transition-new(.rm-page-enter) {
+  animation: rm-page-enter 250ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+/* Back and forward through history: no slide, so the old screen goes
+   at once (the browser may draw its own back-swipe animation). */
+html[data-rm-page-nav='history']::view-transition-group(*),
+html[data-rm-page-nav='history']::view-transition-old(*),
+html[data-rm-page-nav='history']::view-transition-new(*) {
+  animation: none;
+}
+
+html[data-rm-page-nav='history']::view-transition-old(*) {
+  display: none;
+}
+
+@keyframes rm-page-exit {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes rm-page-enter {
+  from {
+    opacity: 0;
+    transform: translateX(12.5%);
+  }
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -479,6 +525,11 @@ button {
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
   }
 }
 
