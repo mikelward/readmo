@@ -65,6 +65,10 @@ copy it:
   (Back-to-top + More + Undo + Sweep).
 - **Thread/reader action bar** discipline, **pull-to-refresh**, **keyboard
   shortcuts**, **header account chip**, **offline pill**, **/offline** view.
+- **Screen transitions** — a new screen slides in (an eighth of the width plus
+  a fade, 250 ms) while the old one fades out; the header stays still. Back and
+  forward don't animate, leaving the phone's back-swipe animation to the
+  browser; Reduce motion turns it off.
 - **PWA install identity, service worker (`autoUpdate` + PTR update-check),
   caching strategy, persisted query cache, offline UX** — same shapes.
 
