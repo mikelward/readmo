@@ -39,6 +39,7 @@ jobs:
       contents: write
       pull-requests: write
       actions: write
+      issues: write
     with:
       regenerate: npm run import-map:sync
       regenerated-files: supabase/functions/import_map.json

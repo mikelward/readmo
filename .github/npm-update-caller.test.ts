@@ -56,11 +56,11 @@ describe('npm-update caller', () => {
     // this caller's grant is the ceiling every job downscopes from. Not
     // anchored to end-of-file here (unlike newshacker's equivalent test):
     // this workflow's permissions block is followed by the `with:` block,
-    // not EOF, so the anchor is the start of `with:` instead — a fourth
-    // scope appended after `actions: write` still fails this either way.
+    // not EOF, so the anchor is the start of `with:` instead — a fifth
+    // scope appended after `issues: write` still fails this either way.
     const jobs = workflow.slice(workflow.indexOf('\njobs:'));
     expect(jobs).toMatch(
-      /permissions:\n {6}contents: write\n {6}pull-requests: write\n {6}actions: write\n {4}with:/,
+      /permissions:\n {6}contents: write\n {6}pull-requests: write\n {6}actions: write\n {6}issues: write\n {4}with:/,
     );
   });
 
