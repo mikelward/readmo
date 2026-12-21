@@ -1007,3 +1007,19 @@ describe('parseFeed — Atom type="xhtml"', () => {
     expect(Date.now() - started).toBeLessThan(5_000);
   });
 });
+
+describe('parseFeed — number-like text', () => {
+  it('keeps titles, guids and categories as written', () => {
+    const items = ['1.10', '2.0', '007', '1e5'].map(
+      (v) => `<item><title>${v}</title><guid>${v}</guid><category>${v}</category></item>`,
+    );
+    const parsed = parseFeed(
+      `<rss version="2.0"><channel><title>3.0</title>${items.join('')}</channel></rss>`,
+      'https://ex.com/feed',
+    );
+    expect(parsed.feedTitle).toBe('3.0');
+    for (const [i, v] of ['1.10', '2.0', '007', '1e5'].entries()) {
+      expect(parsed.items[i]).toMatchObject({ title: v, guid: v, categories: [v] });
+    }
+  });
+});
