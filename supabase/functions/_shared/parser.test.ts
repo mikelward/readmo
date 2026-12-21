@@ -955,3 +955,55 @@ describe('canonicalizeItemUrl', () => {
     expect(parsed.items[0].url).toBe('https://www.bbc.com/news/articles/cabc');
   });
 });
+
+describe('parseFeed — Atom type="xhtml"', () => {
+  const parse = (entry: string) =>
+    parseFeed(
+      `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>F</title>
+       <entry><id>1</id><link href="https://ex.com/1"/>${entry}</entry></feed>`,
+      'https://ex.com/feed',
+    ).items[0];
+  const div = (inner: string) => `<div xmlns="http://www.w3.org/1999/xhtml">${inner}</div>`;
+
+  it('keeps the body markup, in order', () => {
+    const inner = '<p>Lead <a href="https://ex.com/x">link</a> tail &amp; more</p><p>Two<br/></p>';
+    const item = parse(`<title>T</title><content type="xhtml">${div(inner)}</content>`);
+    expect(item.contentHtml).toBe(div(inner));
+  });
+
+  it('reads a title as plain text', () => {
+    const item = parse(`<title type='xhtml'>${div('Hi <em>there</em> &amp; 1 &lt; 2')}</title>`);
+    expect(item.title).toBe('Hi there & 1 < 2');
+  });
+
+  it('keeps CDATA inside the body as text', () => {
+    const item = parse(`<content type="xhtml">${div('<pre><![CDATA[a < b]]></pre>')}</content>`);
+    expect(item.contentHtml).toBe(div('<pre>a &lt; b</pre>'));
+  });
+
+  it.each([
+    ['CDATA', '<![CDATA[example </content> text]]>', 'example &lt;/content&gt; text'],
+    ['a comment', '<!-- </content> -->text', '<!-- </content> -->text'],
+    ['a nested element', '<content>a</content>text', '<content>a</content>text'],
+  ])('is not cut short by a closing tag inside %s', (_where, inner, kept) => {
+    const item = parse(`<title>T</title><content type="xhtml">${div(inner)}</content>`);
+    expect(item.contentHtml).toBe(div(kept));
+    expect(item.title).toBe('T');
+  });
+
+  it("leaves another entry's quoted example alone", () => {
+    const example = '<content type="xhtml"><b>x</b></content>';
+    const item = parse(`<content type="html"><![CDATA[${example}]]></content>`);
+    expect(item.contentHtml).toBe(example);
+  });
+
+  it('stays fast on many unclosed elements', () => {
+    const started = Date.now();
+    try {
+      parse('<content type="xhtml">'.repeat(50_000));
+    } catch {
+      // Rejecting the malformed feed is fine; hanging on it isn't.
+    }
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+});
