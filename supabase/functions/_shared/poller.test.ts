@@ -63,7 +63,7 @@ function makeClient(opts?: { upsertError?: { message: string } }) {
 function makeFetch(res: {
   status: number;
   headers?: Record<string, string>;
-  body?: string;
+  body?: string | Uint8Array;
 }): { fetchFn: PollerFetch; requests: Array<{ url: string; headers: Record<string, string> }> } {
   const requests: Array<{ url: string; headers: Record<string, string> }> = [];
   const fetchFn: PollerFetch = (url, options) => {
@@ -72,7 +72,7 @@ function makeFetch(res: {
       status: res.status,
       headers: new Headers(res.headers ?? {}),
       url,
-      body: new TextEncoder().encode(res.body ?? ''),
+      body: typeof res.body === 'object' ? res.body : new TextEncoder().encode(res.body ?? ''),
     };
     return Promise.resolve(result);
   };
@@ -692,5 +692,31 @@ describe('recordFailure', () => {
 
     await expect(recordFailure(client, FEED, new Error('boom'))).resolves.toBeUndefined();
     expect(errorSpy).toHaveBeenCalled();
+  });
+});
+
+describe('pollOne feed content and scheduling', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('stores a non-UTF-8 feed without garbling it', async () => {
+    const { client, calls } = makeClient();
+    const { fetchFn } = makeFetch({
+      status: 200,
+      headers: { 'content-type': 'application/rss+xml' },
+      body: new Uint8Array(Buffer.from(
+        RSS_BODY.replace('UTF-8', 'ISO-8859-1').replace('First item', 'Müller über Größe'),
+        'latin1',
+      )),
+    });
+
+    await pollOne(client, FEED, fetchFn);
+
+    const rpc = calls.find((c) => c.kind === 'rpc');
+    expect(rpc).toMatchObject({ args: { p_items: [{ title: 'Müller über Größe' }] } });
   });
 });

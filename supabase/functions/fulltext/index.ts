@@ -68,6 +68,7 @@
 
 // @ts-nocheck — runs under Deno, not node/tsc.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
+import { decodeBody } from '../_shared/charset.ts';
 import { extractArticle } from '../_shared/fulltext.ts';
 import { sanitizeContent } from '../_shared/sanitize.ts';
 import { safeFetch } from '../_shared/ssrf.ts';
@@ -561,7 +562,7 @@ async function generateFullText(
       await recordAttempt(service, itemId, 'unreachable', { httpStatus: res.status });
       return { result: { status: 'unreachable', contentHtml: null }, cached: false };
     } else {
-      body = new TextDecoder().decode(res.body);
+      body = decodeBody(res.body, res.headers.get('content-type'));
       finalUrl = res.url;
     }
   } catch (err) {

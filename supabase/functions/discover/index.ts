@@ -47,6 +47,7 @@ import {
   redditFeedFor,
   type FeedCandidate,
 } from '../_shared/discover.ts';
+import { decodeBody } from '../_shared/charset.ts';
 import { parseFeed } from '../_shared/parser.ts';
 import { fetchViaJinaHtml } from '../_shared/jina.ts';
 import { safeFetch, SsrfError } from '../_shared/ssrf.ts';
@@ -106,7 +107,7 @@ Deno.serve(async (req: Request) => {
     // Fetch the target. It may itself be a feed or an HTML page.
     const res = await safeFetch(target, { timeoutMs: 10_000, maxBytes: 8 * 1024 * 1024 });
     console.log(`discover: target responded HTTP ${res.status}`);
-    const body = new TextDecoder().decode(res.body);
+    const body = decodeBody(res.body, res.headers.get('content-type'));
 
     // If the target parses as a feed, offer it directly.
     const { feed: asFeed } = await tryParse(res.url, body);
@@ -364,7 +365,7 @@ async function fetchAndProbe(url: string) {
   try {
     const res = await safeFetch(url, { timeoutMs: 10_000, maxBytes: 8 * 1024 * 1024 });
     if (res.status >= 400) return null;
-    const body = new TextDecoder().decode(res.body);
+    const body = decodeBody(res.body, res.headers.get('content-type'));
     return await probeHtml(body, res.url);
   } catch {
     return null;
@@ -385,7 +386,7 @@ async function tryParse(candidateUrl: string, prefetchedBody?: string) {
       const res = await safeFetch(candidateUrl, { timeoutMs: 10_000 });
       status = res.status;
       if (res.status >= 400) return { feed: null, status };
-      body = new TextDecoder().decode(res.body);
+      body = decodeBody(res.body, res.headers.get('content-type'));
       finalUrl = res.url;
     }
     const parsed = parseFeed(body, finalUrl);
