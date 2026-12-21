@@ -425,7 +425,7 @@ export function parseFeed(raw: string, feedUrl: string): ParsedFeed {
 
   let doc: Record<string, unknown>;
   try {
-    doc = parser.parse(trimmed) as Record<string, unknown>;
+    doc = parser.parse(xhtmlAsText(trimmed)) as Record<string, unknown>;
   } catch (err) {
     throw new Error(
       `Failed to parse XML feed: ${err instanceof Error ? err.message : String(err)}`,
@@ -589,19 +589,92 @@ function parseAtom(feed: Record<string, unknown>, feedUrl: string): ParsedFeed {
   return { feedTitle: decodeText(atomText(feed.title)), siteUrl, faviconUrl, faviconAdvertised, items };
 }
 
-/** Atom <title>/<summary> can be {@_type, #text} or carry inline markup. */
+/** Atom `<title>` as text. An XHTML title arrives as markup (see
+ * {@link xhtmlAsText}); its tags are dropped, and the caller decodes entities. */
 function atomText(node: unknown): string | null {
-  return text(node);
+  const value = text(node);
+  if (!value || !isXhtmlType(String((node as Record<string, unknown>)['@_type'] ?? ''))) return value;
+  return value.replace(/<[^<>]*>/g, '').replace(/\s+/g, ' ').trim() || null;
 }
 
-/** Atom content: returns inner HTML when type is html/xhtml, else text. */
+function isXhtmlType(type: string): boolean {
+  return type.trim().toLowerCase() === 'xhtml';
+}
+
+/**
+ * Wrap the markup inside Atom `type="xhtml"` elements in CDATA, so the XML
+ * parser hands it back whole. Parsed as elements, mixed text and tags lose
+ * their order, and the article came out empty.
+ *
+ * A forward scan with indexOf, not one regex over the element, so a feed full
+ * of unclosed elements stays linear. CDATA and comments are skipped: what looks
+ * like an element there is text.
+ */
+function xhtmlAsText(xml: string): string {
+  const opener = /<!\[CDATA\[|<!--|<(content|summary|title|subtitle)(\s[^<>]*)>/g;
+  let out = '';
+  let copied = 0;
+  for (let m = opener.exec(xml); m; m = opener.exec(xml)) {
+    const start = opener.lastIndex;
+    if (!m[1]) {
+      const end = xml.indexOf(m[0] === '<!--' ? '-->' : ']]>', start);
+      if (end < 0) break;
+      opener.lastIndex = end + 3;
+      continue;
+    }
+    const type = m[2].match(/\stype\s*=\s*["']([^"']*)["']/)?.[1] ?? '';
+    if (m[2].endsWith('/') || !isXhtmlType(type)) continue;
+    const end = closingTag(xml, m[1], start);
+    if (end < 0) break;
+    out += xml.slice(copied, start) + `<![CDATA[${cdataAsMarkup(xml.slice(start, end)).trim()}]]>`;
+    copied = end;
+    opener.lastIndex = end;
+  }
+  return out + xml.slice(copied);
+}
+
+/** Where the element `name`, open at `from`, is closed: past CDATA, comments and
+ * nested elements of the same name. -1 if it never is. */
+function closingTag(xml: string, name: string, from: number): number {
+  const token = new RegExp(`<!\\[CDATA\\[|<!--|<(/?)${name}(?=[\\s/>])([^<>]*)>`, 'g');
+  token.lastIndex = from;
+  let depth = 1;
+  for (let m = token.exec(xml); m; m = token.exec(xml)) {
+    if (m[1] === undefined) {
+      const end = xml.indexOf(m[0] === '<!--' ? '-->' : ']]>', token.lastIndex);
+      if (end < 0) return -1;
+      token.lastIndex = end + 3;
+    } else if (m[1]) {
+      depth -= 1;
+      if (depth === 0) return m.index;
+    } else if (!m[2].endsWith('/')) {
+      depth += 1;
+    }
+  }
+  return -1;
+}
+
+/** Replace CDATA sections with the same text escaped, since CDATA can't nest. */
+function cdataAsMarkup(markup: string): string {
+  return markup
+    .split('<![CDATA[')
+    .map((part, i) => {
+      if (i === 0) return part;
+      const end = part.indexOf(']]>');
+      const literal = end < 0 ? part : part.slice(0, end);
+      const escaped = literal.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      return end < 0 ? escaped : escaped + part.slice(end + 3);
+    })
+    .join('')
+    .replaceAll(']]>', ']]&gt;');
+}
+
+/** Atom content: the inner HTML for html and xhtml (see {@link xhtmlAsText}), else text. */
 function atomContent(node: unknown): string | null {
   if (node == null) return null;
   if (typeof node === 'string') return node.trim() || null;
   if (typeof node === 'object') {
     const obj = node as Record<string, unknown>;
-    // xhtml content nests a <div>; fast-xml-parser would expose it as an
-    // object. We only have the text node reliably; fall through to #text.
     return text(obj['#text']) ?? text(obj.div) ?? null;
   }
   return null;
