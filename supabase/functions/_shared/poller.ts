@@ -4,6 +4,7 @@
 // entrypoint (supabase/functions/poll/index.ts) stays a thin auth + batch
 // loop. See SPEC.md "Polling (the cron)".
 
+import { decodeBody } from './charset.ts';
 import { cleanFaviconUrl, parseFeedBody } from './parser.ts';
 import type { ParsedFeed } from './parser.ts';
 import { discoverIconFromHtml } from './discover.ts';
@@ -93,7 +94,7 @@ export async function pollOne(
     throw new Error(`HTTP ${res.status}`);
   }
   const ct = res.headers.get('content-type') ?? '';
-  const body = new TextDecoder().decode(res.body);
+  const body = decodeBody(res.body, ct);
   // parseFeedBody parses first; the HTML guard fires only when the parse yields
   // nothing and the content-type confirms it's an HTML page (bot-challenge /
   // paywall redirect). Mislabelled-but-valid feeds (real RSS served as
@@ -345,7 +346,7 @@ async function directHomepageHtml(
     // Only parse HTML; a non-HTML 2xx homepage (rare) has no <link rel="icon">,
     // but it IS reachable — a Jina retry wouldn't help, so don't spend one.
     if (ct && !/html/i.test(ct)) return { html: null, finalUrl, status: res.status };
-    return { html: new TextDecoder().decode(res.body), finalUrl, status: res.status };
+    return { html: decodeBody(res.body, ct), finalUrl, status: res.status };
   } catch (err) {
     console.warn(
       `poll: homepage favicon discovery failed for ${redactUrl(pageUrl)}:`,

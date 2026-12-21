@@ -10,6 +10,7 @@
 
 // @ts-nocheck — runs under Deno, not node/tsc.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
+import { decodeBody } from '../_shared/charset.ts';
 import { parseFeedBody } from '../_shared/parser.ts';
 import { clampInterval, recordFailure, resolveStoredFavicon } from '../_shared/poller.ts';
 import { fetchViaJinaHtml } from '../_shared/jina.ts';
@@ -248,7 +249,7 @@ async function fetchAndStore(service: any, feed: any): Promise<boolean> {
   }
   if (res.status >= 400) throw new Error(`HTTP ${res.status}`);
   const ct = res.headers.get('content-type') ?? '';
-  const parsed = parseFeedBody(new TextDecoder().decode(res.body), feed.url, ct);
+  const parsed = parseFeedBody(decodeBody(res.body, ct), feed.url, ct);
   console.log(`refresh: feed ${feed.id} parsed — ${parsed.items.length} item(s)`);
   // Same favicon resolution as the cron poller: reuse an already-discovered
   // icon, else discover from the homepage <link rel="icon"> once, else the
