@@ -86,6 +86,8 @@ const parser = new XMLParser({
   // Keep text+attribute mixed nodes addressable via a known key.
   textNodeName: '#text',
   trimValues: true,
+  // Titles, guids and tags are text: "1.10" must not become 1.1.
+  parseTagValue: false,
   // Treat these as always-arrays so single vs. multiple is uniform.
   isArray: (name) =>
     name === 'item' || name === 'entry' || name === 'enclosure',
