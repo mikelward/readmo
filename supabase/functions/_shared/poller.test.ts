@@ -719,4 +719,18 @@ describe('pollOne feed content and scheduling', () => {
     const rpc = calls.find((c) => c.kind === 'rpc');
     expect(rpc).toMatchObject({ args: { p_items: [{ title: 'Müller über Größe' }] } });
   });
+
+  it('backs off a 429 once, without slowing the feed for good', async () => {
+    const { client, calls } = makeClient();
+    const { fetchFn } = makeFetch({ status: 429, headers: { 'retry-after': '21600' } });
+    const before = Date.now();
+
+    await pollOne(client, FEED, fetchFn);
+
+    expect(calls).toHaveLength(1);
+    const { values } = calls[0] as Extract<RecordedCall, { kind: 'update' }>;
+    expect(Date.parse(values.next_fetch_at as string)).toBeGreaterThanOrEqual(before + 21_600_000);
+    expect(values.fetch_interval_s).toBe(FEED.fetch_interval_s);
+    expect(values.error_count).toBe(0);
+  });
 });

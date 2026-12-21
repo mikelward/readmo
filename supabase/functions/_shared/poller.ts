@@ -87,7 +87,11 @@ export async function pollOne(
   if (res.status === 429) {
     const retry = Number(res.headers.get('retry-after')) || feed.fetch_interval_s * 2;
     console.log(`poll: feed ${feed.id} rate-limited (429), backing off ${retry}s`);
-    await scheduleNext(supabase, feed, { ok: true, interval: clampInterval(retry) });
+    await scheduleNext(supabase, feed, {
+      ok: true,
+      interval: feed.fetch_interval_s,
+      delay: retry,
+    });
     return;
   }
   if (res.status >= 400) {
@@ -367,7 +371,11 @@ export async function scheduleNext(
   feed: PollerFeedRow,
   opts: {
     ok: boolean;
+    /** The feed's regular interval, kept for later polls. */
     interval: number;
+    /** Seconds until the next poll, when this one wait differs from the regular
+     * interval: a 429's backoff must not slow the feed for good. */
+    delay?: number;
     /** New conditional-GET validators from a fully-stored 200 response. Only
      * the success path passes these, and only AFTER upsert_feed_items has
      * committed — see the ordering comment in pollOne. The 304/429 paths omit
@@ -376,10 +384,11 @@ export async function scheduleNext(
   },
 ): Promise<void> {
   const interval = clampInterval(opts.interval);
+  const delay = clampInterval(opts.delay ?? opts.interval);
   await supabase
     .from('feeds')
     .update({
-      next_fetch_at: new Date(Date.now() + interval * 1000).toISOString(),
+      next_fetch_at: new Date(Date.now() + delay * 1000).toISOString(),
       fetch_interval_s: interval,
       error_count: 0,
       last_error: null,
