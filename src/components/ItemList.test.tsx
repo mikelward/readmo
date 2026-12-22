@@ -6253,6 +6253,45 @@ describe('ItemList', () => {
       return { source, mk };
     }
 
+    it('fills a section past the rows a category filter hides, and More after them', async () => {
+      const user = userEvent.setup();
+      const { source, mk } = await makeRows();
+      window.localStorage.setItem('readmo:title-filters', JSON.stringify(['sport']));
+      resetReadingPrefsCacheForTest();
+      const withCategory = (fi: FeedItem, category: string): FeedItem => ({
+        ...fi,
+        item: { ...fi.item, categories: [category] },
+      });
+      // Feed A's newest four, and one further back, are Sport.
+      const rows = Array.from({ length: 12 }, (_, i) =>
+        withCategory(mk('A', 'Feed A', i), i < 4 || i === 7 ? 'Sport' : 'Science'),
+      );
+      rows.push(withCategory(mk('B', 'Feed B', 0), 'Science'));
+      renderWithProviders(
+        <ItemList
+          viewKey={`cat-filter-${viewKeySeq++}`}
+          fetchPage={() => Promise.resolve({ items: rows, nextCursor: null })}
+          emptyLabel="x"
+          groupByFeed
+          perFeedLimit={3}
+        />,
+        { source },
+      );
+      const shown = () =>
+        [...document.querySelectorAll('[data-item-id]')].map((el) =>
+          el.getAttribute('data-item-id'),
+        );
+      await screen.findAllByTestId('item-row');
+      expect(shown()).toEqual(['A-4', 'A-5', 'A-6', 'B-0']);
+
+      const sectionMore = () => screen.queryByRole('button', { name: /more.*Feed A/i });
+      await user.click(sectionMore()!);
+      expect(shown()).toEqual(['A-4', 'A-5', 'A-6', 'A-8', 'A-9', 'A-10', 'B-0']);
+      await user.click(sectionMore()!);
+      expect(shown()).toEqual(['A-4', 'A-5', 'A-6', 'A-8', 'A-9', 'A-10', 'A-11', 'B-0']);
+      expect(sectionMore()).toBeNull();
+    });
+
     it('keeps an in-session pin in place within a windowed feed section', async () => {
       const user = userEvent.setup();
       const { source, mk } = await makeRows();

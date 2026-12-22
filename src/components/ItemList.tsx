@@ -245,8 +245,8 @@ function renderedCountIn(
 
 /** Ordered ids of a grouped feed's fetched-but-unshown body rows: in the
  * feed's `items[]` run, not a load-time pin (pins always render), not locally
- * dismissed unless pinned (the display filter would drop the revealed row and
- * waste its slot in the batch), and not yet in the sticky display window.
+ * dismissed or filtered out unless pinned (the display filter would drop the
+ * revealed row and waste its slot in the batch), and not yet in the sticky display window.
  * These are the rows a section "More" reveals instantly — already in hand from
  * the deep base read (which carries everything the server returned for the
  * feed), so no network request and it works offline. Empty until the sticky
@@ -257,7 +257,7 @@ function unshownFetchedBodyIds(
   feedId: FeedId,
   allowed: ReadonlySet<ItemId> | undefined,
   basePinned: ReadonlySet<ItemId>,
-  showable: (id: ItemId) => boolean,
+  showable: (fi: FeedItem) => boolean,
 ): ItemId[] {
   if (!allowed) return [];
   const out: ItemId[] = [];
@@ -269,7 +269,7 @@ function unshownFetchedBodyIds(
     seen.add(id);
     if (basePinned.has(id)) continue;
     if (allowed.has(id)) continue;
-    if (!showable(id)) continue;
+    if (!showable(fi)) continue;
     out.push(id);
   }
   return out;
@@ -499,6 +499,23 @@ export function ItemList({
   // lib/titleFilter.ts's titleIsFiltered/categoriesAreFiltered).
   const { titleFilters } = useTitleFilters();
   const activeFilters = useMemo(() => compileFilters(titleFilters), [titleFilters]);
+  // Whether one of the filters keeps this row off the list. A pin wins over it.
+  const isFilteredOut = useCallback(
+    (fi: FeedItem) =>
+      activeFilters.length > 0 &&
+      !ds.stateStore.get(fi.item.id).pinned &&
+      (titleIsFiltered(fi.item.title, activeFilters) ||
+        categoriesAreFiltered(fi.item.categories, activeFilters)),
+    [activeFilters, ds],
+  );
+  // A fetched row a section "More" could put on screen.
+  const isRevealable = useCallback(
+    (fi: FeedItem) => {
+      const st = ds.stateStore.get(fi.item.id);
+      return st.pinned || (!st.done && !st.hidden && !isFilteredOut(fi));
+    },
+    [ds, isFilteredOut],
+  );
 
   // Auto-hide-on-scroll: when enabled, mark unpinned rows Done the moment they
   // scroll off the top of the viewport (the user scrolled past them without
@@ -1433,7 +1450,9 @@ export function ItemList({
   // (pins are exempt from the window — SPEC: a section opens with ALL pinned
   // rows) plus its first `perFeedLimit` body ids — exactly the rows mergedRaw
   // would have shown on first load — so the user's initial view matches the
-  // server's top window. Pin membership keys off `basePinnedRef` (pinned when
+  // server's top window. A row the reader's filters hide takes no slot: the
+  // server leaves out title matches itself but not category ones, so counting
+  // them would open the section short, or empty. Pin membership keys off `basePinnedRef` (pinned when
   // the row entered the loaded set), mirroring the server's pinned block at
   // fetch time, so an in-session pin doesn't grow the window mid-view and the
   // fetched rows past the window stay out until a "More" reveals them.
@@ -1466,7 +1485,7 @@ export function ItemList({
           const id = items[j].item.id;
           if (basePinnedRef.current.has(id)) {
             firstIds.push(id);
-          } else if (bodyCount < perFeedLimit) {
+          } else if (bodyCount < perFeedLimit && !isFilteredOut(items[j])) {
             firstIds.push(id);
             bodyCount += 1;
           }
@@ -1502,7 +1521,7 @@ export function ItemList({
       }
       return next ?? cur;
     });
-  }, [perGroupMore, perFeedLimit, items]);
+  }, [perGroupMore, perFeedLimit, items, isFilteredOut]);
 
   // Per-section "More": reveal the next batch of ALREADY-FETCHED rows. The
   // base read carries everything the server returned for each feed (the client
@@ -1535,10 +1554,7 @@ export function ItemList({
         feedId,
         allowed,
         basePinnedRef.current,
-        (id) => {
-          const st = ds.stateStore.get(id);
-          return st.pinned || (!st.done && !st.hidden);
-        },
+        isRevealable,
       );
       if (unshown.length === 0) return;
       const batch = unshown.slice(0, perFeedLimit);
@@ -1552,7 +1568,7 @@ export function ItemList({
         return map;
       });
     },
-    [perFeedLimit, items, displayedByFeed, ds, isFetching],
+    [perFeedLimit, items, displayedByFeed, isRevealable, isFetching],
   );
 
   // Drain the deferred section-"More" taps once the base refetch settles, so a
@@ -1775,7 +1791,7 @@ export function ItemList({
             push(fi);
             continue;
           }
-          if (shown >= perFeedLimit) continue;
+          if (shown >= perFeedLimit || isFilteredOut(fi)) continue;
           push(fi);
           shown += 1;
         }
@@ -1804,6 +1820,7 @@ export function ItemList({
     stayInBodyIds,
     groupByFeed,
     itemSort,
+    isFilteredOut,
   ]);
 
   // Three-way overlay (SPEC.md "A stable set of articles"): a normal row shows;
@@ -1863,13 +1880,7 @@ export function ItemList({
       // v1 — unlike an entry that matches the title, there's no server-side
       // twin for category matching yet, so a category-only match still counts
       // toward the unread badge and can still occupy a per-feed floor slot.
-      if (
-        activeFilters.length > 0 &&
-        (titleIsFiltered(fi.item.title, activeFilters) ||
-          categoriesAreFiltered(fi.item.categories, activeFilters))
-      ) {
-        continue;
-      }
+      if (isFilteredOut(fi)) continue;
       if (!st.done && !st.hidden) {
         visible.push(fi);
         continue;
@@ -1908,7 +1919,7 @@ export function ItemList({
     // when a grayed row leaves the screen. The refs are intentionally excluded
     // (they're updated in lockstep with these deps).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mergedRaw, storeVersion, viewportVersion, ds, activeFilters]);
+  }, [mergedRaw, storeVersion, viewportVersion, ds, isFilteredOut]);
 
   // Undo a grayed (cross-device-dismissed) row via its right-side button: clear
   // done/hidden with a fresh clock so it wins last-write-wins and un-dismisses
@@ -2057,15 +2068,12 @@ export function ItemList({
         feedId,
         displayedByFeed.get(feedId),
         basePinnedRef.current,
-        (id) => {
-          const st = ds.stateStore.get(id);
-          return st.pinned || (!st.done && !st.hidden);
-        },
+        isRevealable,
       );
       if (unshown.length > 0) s.add(feedId);
     }
     return s;
-  }, [perGroupMore, perFeedLimit, items, displayedByFeed, ds, storeVersion]);
+  }, [perGroupMore, perFeedLimit, items, displayedByFeed, isRevealable, storeVersion]);
   // Canonical feed rank from the full base read — used by ItemRows to
   // interleave phantom sections at their proper ordinal position so a swept
   // middle feed doesn't shift to the end of the rendered list.
