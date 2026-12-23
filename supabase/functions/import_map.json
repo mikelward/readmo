@@ -7,6 +7,6 @@
     "fast-xml-parser": "npm:fast-xml-parser@5.12.1",
     "linkedom": "npm:linkedom@0.18.15",
     "robots-parser": "npm:robots-parser@3.1.2",
-    "sanitize-html": "npm:sanitize-html@2.18.2"
+    "sanitize-html": "npm:sanitize-html@2.19.0"
   }
 }
