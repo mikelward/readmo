@@ -1,12 +1,14 @@
 import { useId, useState } from 'react';
 import { useNewshackerLink } from '../hooks/useNewshackerLink';
+import { NewshackerStatus } from './NewshackerStatus';
 import './NewshackerConnection.css';
 
 /**
  * Settings *newshacker* section: connect this account to a newshacker app token
  * so dismissing a Hacker News story in Readmo also marks it Done on newshacker
  * (SPEC.md *Mirror dismissals to newshacker*). Hidden when the data source
- * doesn't support the link (an older backend). Connected → a Disconnect button;
+ * doesn't support the link (an older backend). Connected → the sync status and a Disconnect
+ * button;
  * disconnected → a token field + Connect.
  */
 export function NewshackerConnection() {
@@ -50,7 +52,7 @@ export function NewshackerConnection() {
       <h2 className="settings__heading">newshacker</h2>
       {linked ? (
         <div className="settings__account">
-          <div className="settings__sub-title">Connected</div>
+          <NewshackerStatus />
           <button
             type="button"
             className="settings__unsub"

@@ -53,3 +53,27 @@ export function extractPinnedEntries(body: unknown, max = 1000): PulledEntry[] {
   if (typeof body !== 'object' || body === null) return [];
   return normalizeList((body as Record<string, unknown>).pinned, max);
 }
+
+/** Whose newshacker account the linked token is for, and when a signed-in
+ * newshacker browser last pushed changes (ms since epoch). */
+export interface PulledAccount {
+  username: string;
+  browserPushedAt?: number;
+}
+
+/** The `account` a newer newshacker reports to companion apps, or undefined
+ * from an older one. */
+export function extractAccount(body: unknown): PulledAccount | undefined {
+  if (typeof body !== 'object' || body === null) return undefined;
+  const raw = (body as Record<string, unknown>).account;
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const { username, browserPushedAt } = raw as Record<string, unknown>;
+  if (typeof username !== 'string' || !/^[\w-]{2,32}$/.test(username)) {
+    return undefined;
+  }
+  return typeof browserPushedAt === 'number' &&
+    Number.isFinite(browserPushedAt) &&
+    browserPushedAt > 0
+    ? { username, browserPushedAt }
+    : { username };
+}

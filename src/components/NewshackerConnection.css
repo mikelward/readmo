@@ -43,3 +43,13 @@
   color: var(--rm-danger);
   font-size: 14px;
 }
+
+.nh-status {
+  min-width: 0;
+}
+
+.nh-status__line {
+  margin-top: 2px;
+  font-size: 14px;
+  color: var(--rm-meta);
+}

@@ -551,6 +551,11 @@ here).
   (a subscribed HN feed's item inside the freshness window); a pin for a story
   that has aged out has no item to hang on and is skipped — pins are permanent on
   newshacker but the pull is recency-bounded.
+- **Status in Settings.** While connected, the *newshacker* section shows whose
+  account is linked, whether sync works right now (it pulls once when opened),
+  and when a newshacker browser last sent a change. Readmo can't see whether
+  you're signed in on newshacker, so an old time there is the sign that you
+  aren't. A rejected token and an unreachable newshacker are named separately.
 - **Best-effort.** Every failure (signed out, function not deployed, unlinked,
   newshacker down) is swallowed; the local Done/Pinned state stays authoritative.
   The whole feature feature-detects: a backend without the 0050 RPC just reports

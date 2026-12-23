@@ -47,6 +47,7 @@ import {
   type FeedListOptions,
   type FeedProbeResult,
   type ItemSort,
+  type NewshackerPullResult,
   type Page,
   type RegisteredUser,
   AddFeedError,
@@ -202,6 +203,15 @@ function liveItemStateFilter(now: number = Date.now()): string {
  * additive `stage`/`status`/`code` fields the function reports ("fetch HTTP
  * 503", "apply 57014"), or a generic note from an older function that sends
  * none. */
+function newshackerAccount(raw: unknown): NewshackerPullResult['account'] {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const { username, browserPushedAt } = raw as Record<string, unknown>;
+  if (typeof username !== 'string') return undefined;
+  return typeof browserPushedAt === 'number'
+    ? { username, browserPushedAt }
+    : { username };
+}
+
 function edgeFailure(d: Record<string, unknown>): string {
   const parts: string[] = [];
   if (typeof d.stage === 'string') parts.push(d.stage);
@@ -1553,14 +1563,12 @@ export class SupabaseDataSource implements DataSource {
    * verbatim when present (false = the backend couldn't reach newshacker or
    * couldn't apply — see DataSource.pullNewshackerState); undefined on a
    * not-yet-redeployed backend that doesn't send it. */
-  async pullNewshackerState(): Promise<{
-    linked: boolean;
-    applied: number;
-    ok?: boolean;
-  }> {
+  async pullNewshackerState(): Promise<NewshackerPullResult> {
     let linked: boolean;
     let applied: number;
     let ok: boolean | undefined;
+    let failure: NewshackerPullResult['failure'];
+    let account: NewshackerPullResult['account'];
     try {
       const { data, error } = await this.sb.functions.invoke('newshacker-sync', {
         method: 'GET',
@@ -1573,6 +1581,10 @@ export class SupabaseDataSource implements DataSource {
       linked = d.linked === true;
       applied = typeof d.applied === 'number' && d.applied > 0 ? d.applied : 0;
       if (typeof d.ok === 'boolean') ok = d.ok;
+      if (ok === false && d.stage === 'fetch') {
+        failure = d.status === 401 ? 'token' : 'newshacker';
+      }
+      account = newshackerAccount(d.account);
       // As for the push: `ok:false` is a failure even without `linked` (the
       // link read itself failed); an unlinked account records nothing.
       if (ok === false) recordSync('newshackerPull', false, edgeFailure(d));
@@ -1591,7 +1603,7 @@ export class SupabaseDataSource implements DataSource {
         // just means the local view catches up on the next read/resync.
       });
     }
-    return { linked, applied, ok };
+    return { linked, applied, ok, failure, account };
   }
 
   /** Memoized hydration, used by every read: once it has succeeded, reads return

@@ -1670,6 +1670,28 @@ describe('SupabaseDataSource dispatch + writes', () => {
     expect(res).toEqual({ linked: true, applied: 0, ok: false });
   });
 
+  it('pullNewshackerState says whose account it is and what failed', async () => {
+    const env = setup();
+    const pull = (data: Record<string, unknown>) => {
+      env.fake.invokeResult.current = { data, error: null };
+      return env.ds.pullNewshackerState();
+    };
+    const account = { username: 'alice', browserPushedAt: 5 };
+    expect(
+      (await pull({ linked: true, applied: 0, ok: true, account })).account,
+    ).toEqual(account);
+    const failed = { linked: true, applied: 0, ok: false };
+    expect(
+      (await pull({ ...failed, stage: 'fetch', status: 401 })).failure,
+    ).toBe('token');
+    expect(
+      (await pull({ ...failed, stage: 'fetch', status: 503 })).failure,
+    ).toBe('newshacker');
+    expect(
+      (await pull({ ...failed, stage: 'apply', code: '57014' })).failure,
+    ).toBeUndefined();
+  });
+
   it('pullNewshackerState leaves ok undefined when an older backend omits it', async () => {
     const env = setup();
     env.fake.invokeResult.current = { data: { linked: true, applied: 0 }, error: null };

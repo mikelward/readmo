@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractDoneEntries, extractPinnedEntries } from './newshackerPull';
+import { extractAccount, extractDoneEntries, extractPinnedEntries } from './newshackerPull';
 
 describe('extractDoneEntries', () => {
   it('keeps well-formed done entries and drops malformed ones', () => {
@@ -88,5 +88,31 @@ describe('extractPinnedEntries', () => {
       { id: 2, at: 30 },
       { id: 3, at: 20 },
     ]);
+  });
+});
+
+describe('extractAccount', () => {
+  it('reads the account, with or without a last browser push', () => {
+    expect(
+      extractAccount({ account: { username: 'alice', browserPushedAt: 5 } }),
+    ).toEqual({ username: 'alice', browserPushedAt: 5 });
+    expect(extractAccount({ account: { username: 'alice' } })).toEqual({
+      username: 'alice',
+    });
+  });
+
+  it('is undefined from an older newshacker or a malformed answer', () => {
+    for (const body of [
+      null,
+      {},
+      { account: null },
+      { account: { username: 7 } },
+      { account: { username: '<b>x</b>' } },
+    ]) {
+      expect(extractAccount(body)).toBeUndefined();
+    }
+    expect(
+      extractAccount({ account: { username: 'alice', browserPushedAt: 'x' } }),
+    ).toEqual({ username: 'alice' });
   });
 });
