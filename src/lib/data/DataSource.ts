@@ -303,6 +303,20 @@ export class AddFeedError extends Error {
  * through `stateStore` rather than these methods, so an optimistic toggle
  * never waits on a list refetch.
  */
+/** The outcome of one reverse pull from newshacker (see
+ * {@link DataSource.pullNewshackerState}). */
+export interface NewshackerPullResult {
+  linked: boolean;
+  applied: number;
+  ok?: boolean;
+  /** Set with `ok: false` when newshacker is what failed: it refused the token,
+   * or it couldn't be reached or answered with an error. */
+  failure?: 'token' | 'newshacker';
+  /** Whose newshacker account this is, and when a signed-in newshacker browser
+   * last sent it changes (ms since epoch). Absent from older backends. */
+  account?: { username: string; browserPushedAt?: number };
+}
+
 export interface DataSource {
   readonly stateStore: ItemStateStore;
 
@@ -479,7 +493,7 @@ export interface DataSource {
    * Undefined on a backend predating the flag (callers should treat that as
    * consulted). Optional — a source without it, or an old backend missing the
    * RPC, simply pulls nothing. */
-  pullNewshackerState?(): Promise<{ linked: boolean; applied: number; ok?: boolean }>;
+  pullNewshackerState?(): Promise<NewshackerPullResult>;
 
   // --- OPML -----------------------------------------------------------------
   importOpml(xml: string): Promise<{ added: number; skipped: number }>;

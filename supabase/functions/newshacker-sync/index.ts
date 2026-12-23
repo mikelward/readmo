@@ -10,7 +10,7 @@
 // src/lib/newshacker.ts); `deleted` is a tombstone for an un-dismiss / unpin.
 //
 // GET /functions/v1/newshacker-sync    (pull: newshacker → Readmo, Done only)
-//   → { linked, applied }
+//   → { linked, applied, account? }   // account: { username, browserPushedAt? }
 // Fetches newshacker's own Done + Pinned lists (GET /api/sync with the same
 // bearer token) and applies them to the caller's item_state via the
 // `apply_newshacker_state` RPC (0063; falls back to the Done-only 0062
@@ -49,7 +49,7 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { preflight } from '../_shared/cors.ts';
 import { jsonCors as json } from '../_shared/respond.ts';
-import { extractDoneEntries, extractPinnedEntries } from '../_shared/newshackerPull.ts';
+import { extractAccount, extractDoneEntries, extractPinnedEntries } from '../_shared/newshackerPull.ts';
 
 const NEWSHACKER_ORIGIN =
   Deno.env.get('NEWSHACKER_ORIGIN') ?? 'https://newshacker.app';
@@ -197,6 +197,7 @@ async function handlePull(
   const timer = setTimeout(() => controller.abort(), SYNC_TIMEOUT_MS);
   let dones: ReturnType<typeof extractDoneEntries>;
   let pins: ReturnType<typeof extractPinnedEntries>;
+  let account: ReturnType<typeof extractAccount>;
   try {
     const res = await fetch(NEWSHACKER_SYNC_URL, {
       method: 'GET',
@@ -209,6 +210,7 @@ async function handlePull(
     const body = await res.json();
     dones = extractDoneEntries(body, PULL_MAX);
     pins = extractPinnedEntries(body, PULL_MAX);
+    account = extractAccount(body);
   } catch (err) {
     console.error('newshacker-sync: pull fetch failed:', err instanceof Error ? err.message : err);
     return json({ linked: true, applied: 0, ok: false, stage: 'fetch', code: errorName(err) });
@@ -216,7 +218,7 @@ async function handlePull(
     clearTimeout(timer);
   }
   if (dones.length === 0 && pins.length === 0) {
-    return json({ linked: true, applied: 0, ok: true });
+    return json({ linked: true, account, applied: 0, ok: true });
   }
 
   const { data, error } = await userClient.rpc('apply_newshacker_state', {
@@ -231,13 +233,13 @@ async function handlePull(
         p_entries: dones,
       });
       if (!e2) {
-        return json({ linked: true, applied: typeof d2 === 'number' ? d2 : 0, ok: true });
+        return json({ linked: true, account, applied: typeof d2 === 'number' ? d2 : 0, ok: true });
       }
       console.error('newshacker-sync: apply (fallback) failed:', e2.message);
-      return json({ linked: true, applied: 0, ok: false, stage: 'apply', code: e2.code ?? '' });
+      return json({ linked: true, account, applied: 0, ok: false, stage: 'apply', code: e2.code ?? '' });
     }
     console.error('newshacker-sync: apply failed:', error.message);
-    return json({ linked: true, applied: 0, ok: false, stage: 'apply', code: error.code ?? '' });
+    return json({ linked: true, account, applied: 0, ok: false, stage: 'apply', code: error.code ?? '' });
   }
-  return json({ linked: true, applied: typeof data === 'number' ? data : 0, ok: true });
+  return json({ linked: true, account, applied: typeof data === 'number' ? data : 0, ok: true });
 }

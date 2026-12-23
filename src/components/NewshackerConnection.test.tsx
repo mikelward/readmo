@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { DataSourceProvider } from '../lib/data/context';
 import { MockDataSource } from '../lib/data/MockDataSource';
-import type { DataSource } from '../lib/data/DataSource';
+import type { DataSource, NewshackerPullResult } from '../lib/data/DataSource';
 import { NewshackerConnection } from './NewshackerConnection';
 
 const VALID_TOKEN = 'nht_abcdefghijklmnopqrstuv';
@@ -94,5 +94,61 @@ describe('<NewshackerConnection>', () => {
     await waitFor(() =>
       expect(screen.getByLabelText(/newshacker token/i)).toBeInTheDocument(),
     );
+  });
+
+  describe('status when connected', () => {
+    async function connected(result: NewshackerPullResult) {
+      const source = new MockDataSource(`nh-${Math.random()}`);
+      await source.setNewshackerToken(VALID_TOKEN);
+      source.pullNewshackerState = async () => result;
+      render(
+        <QueryClientProvider
+          client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+        >
+          <DataSourceProvider source={source}>
+            <NewshackerConnection />
+          </DataSourceProvider>
+        </QueryClientProvider>,
+      );
+    }
+
+    it('shows the account, that sync works, and the last change', async () => {
+      await connected({
+        linked: true,
+        applied: 0,
+        ok: true,
+        account: {
+          username: 'alice',
+          browserPushedAt: Date.now() - 3 * 24 * 60 * 60 * 1000 - 1000,
+        },
+      });
+      expect(await screen.findByText('Connected as alice')).toBeInTheDocument();
+      expect(screen.getByText('Sync is working')).toBeInTheDocument();
+      expect(
+        screen.getByText('Last change from newshacker 3 days ago'),
+      ).toBeInTheDocument();
+    });
+
+    it('says when newshacker has sent nothing', async () => {
+      await connected({
+        linked: true,
+        applied: 0,
+        ok: true,
+        account: { username: 'alice' },
+      });
+      expect(
+        await screen.findByText('No recent changes from newshacker'),
+      ).toBeInTheDocument();
+    });
+
+    it.each([
+      [{ linked: true, failure: 'token' as const }, /rejected the token/],
+      [{ linked: true, failure: 'newshacker' as const }, /reach newshacker/],
+      [{ linked: false }, /^Couldn't sync$/],
+    ])('names the failure: %o', async (partial, text) => {
+      await connected({ applied: 0, ok: false, ...partial });
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      expect(screen.queryByText('Sync is working')).toBeNull();
+    });
   });
 });
