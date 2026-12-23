@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 // The Edge Functions' shared modules (_shared/parser.ts, sanitize.ts,
@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 // So the map is pinned to EXACT versions and compared against the version
 // package-lock.json actually installs — not against package.json's range. A
 // range would be too weak in both directions: there is no deno.lock, and
-// `supabase functions deploy --import-map` re-resolves on every deploy, so
+// `supabase functions deploy` re-resolves on every deploy, so
 // `^5.10.1` lets the Edge runtime pick up a newer 5.x the tests never executed.
 // Matching the lockfile is what makes "tests and Deno runtime parse
 // identically" an enforced invariant instead of a comment.
@@ -93,6 +93,26 @@ describe('supabase/functions/import_map.json', () => {
       ).toBe(installed);
     },
   );
+});
+
+// Supabase's CLI reads a function's npm versions from the deno.json beside its
+// entrypoint. A function without one falls back to a lookup the bundler calls
+// "no longer supported", and one with its own `imports` escapes the pins above.
+describe('each function deno.json', () => {
+  const dir = fileURLToPath(new URL('./', import.meta.url));
+  const functions = readdirSync(dir, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && existsSync(`${dir}${e.name}/index.ts`))
+    .map((e) => e.name);
+
+  it('finds the functions', () => {
+    expect(functions).toContain('discover');
+  });
+
+  it.each(functions)('%s uses the shared import map', (name) => {
+    expect(JSON.parse(read(`./${name}/deno.json`))).toEqual({
+      importMap: '../import_map.json',
+    });
+  });
 });
 
 // The guard above only fails AFTER a bump has already landed the two files out

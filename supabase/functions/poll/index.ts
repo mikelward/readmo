@@ -10,8 +10,8 @@
 // It is not executed in the unit-test sandbox (no Deno, no DB); the wiring is
 // documented with TODOs for the deploy PR.
 //
-// Deno resolves the bare specifiers below via ../import_map.json (pass
-// `--import-map supabase/functions/import_map.json` when serving/deploying).
+// Deno resolves the bare specifiers below via ./deno.json, which points at
+// ../import_map.json.
 
 // @ts-nocheck — this file runs under Deno, not node/tsc. The _shared modules
 // it imports ARE type-checked + unit-tested.
