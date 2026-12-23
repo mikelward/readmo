@@ -159,6 +159,15 @@ jobs:
       - name: Test SSRF IP-pinning
         run: deno test --allow-net supabase/functions/_shared/ssrf.pin.deno.test.ts
 
+      # Resolves every import through the function's own deno.json, as a deploy
+      # does, so a missing pin fails here and not on the live project.
+      - name: Resolve each function's imports
+        run: |
+          for entry in supabase/functions/*/index.ts; do
+            echo "$entry"
+            (cd "$(dirname "$entry")" && deno cache --no-lock index.ts)
+          done
+
   # The one check the main ruleset requires. Always runs, always reports —
   # green only when every heavy job succeeded, or when they were skipped and
   # the skip is INDEPENDENTLY verified as justified: the gate re-derives the

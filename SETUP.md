@@ -232,18 +232,19 @@ The service-role key is needed by hand in only two places: the **cron poller**
 
 ---
 
-## 6. Deploy the Edge Functions (with the import map)
+## 6. Deploy the Edge Functions
 
 The shared server modules under `supabase/functions/_shared/` are authored as
 plain TypeScript using **bare npm specifiers** (`fast-xml-parser`,
 `sanitize-html`) so they can be unit-tested under vitest (node) directly from
 `node_modules`. Deno does not resolve bare npm specifiers on its own, so
 `supabase/functions/import_map.json` rewrites them to `npm:` specifiers for the
-Deno runtime. **You must pass the import map when serving/deploying.**
+Deno runtime. Each function's own `deno.json` points at that shared map, so
+serving and deploying need no flag. **A new function needs the same `deno.json`.**
 
 ```sh
-# Local serve (one function), with the import map:
-supabase functions serve discover --import-map supabase/functions/import_map.json
+# Local serve (one function):
+supabase functions serve discover
 
 # Apply pending migrations then deploy all functions:
 make deploy
@@ -252,13 +253,13 @@ make deploy
 make migrate
 
 # Or deploy individually:
-supabase functions deploy discover --import-map supabase/functions/import_map.json
-supabase functions deploy refresh  --import-map supabase/functions/import_map.json
-supabase functions deploy fulltext --import-map supabase/functions/import_map.json
-supabase functions deploy summary  --import-map supabase/functions/import_map.json
-supabase functions deploy poll     --import-map supabase/functions/import_map.json --no-verify-jwt
-supabase functions deploy img      --import-map supabase/functions/import_map.json --no-verify-jwt
-supabase functions deploy notify-signup --import-map supabase/functions/import_map.json --no-verify-jwt
+supabase functions deploy discover
+supabase functions deploy refresh
+supabase functions deploy fulltext
+supabase functions deploy summary
+supabase functions deploy poll --no-verify-jwt
+supabase functions deploy img --no-verify-jwt
+supabase functions deploy notify-signup --no-verify-jwt
 ```
 
 > **Automated deploys on merge to `main`.** `.github/workflows/deploy-supabase.yml`
@@ -284,10 +285,6 @@ supabase functions deploy notify-signup --import-map supabase/functions/import_m
 > writes). The others keep JWT verification **on** — `discover`/`refresh`/
 > `fulltext`/`summary` run as the calling user (RLS-scoped), and `poll` checks the
 > service-role bearer itself.
-
-> If you prefer a project-level config, add the same `imports` map to a
-> `supabase/functions/deno.json` and reference it via `--config`; the
-> entrypoints import the bare specifiers either way.
 
 The functions:
 
