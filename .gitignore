@@ -36,3 +36,7 @@ supabase/.temp
 # Cloudflare Worker local vars (real values kept out of git; .example is tracked)
 .dev.vars
 **/.dev.vars
+
+# Cloudflare build output and local state
+.cloudflare/
+.wrangler/

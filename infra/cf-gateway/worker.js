@@ -19,7 +19,7 @@
 // *before* the Worker in Cloudflare's pipeline — so blocked storm traffic never
 // even invokes this Worker (no quota burned). See README.md.
 //
-// Config comes from wrangler.toml [vars]: SUPABASE_ORIGIN, APP_ORIGINS
+// Config comes from cloudflare.config.ts env: SUPABASE_ORIGIN, APP_ORIGINS
 // (comma-separated), MIN_CLIENT_BUILD ('0' = version gate disarmed).
 //
 // The app uses no Supabase Realtime/WebSockets, so this is plain HTTP proxying

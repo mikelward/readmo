@@ -272,9 +272,9 @@ supabase functions deploy notify-signup --no-verify-jwt
 
 > **The Cloudflare API gateway Worker deploys separately.** `make deploy` is
 > Supabase-only. The gateway (`infra/cf-gateway/`) is a different vendor on its
-> own clock and uses `wrangler login`, not `supabase link`, so it has its own
-> target: `make deploy-gateway` (= `npx wrangler deploy` from that directory).
-> Run it only when the Worker or its `wrangler.toml` vars change — see
+> own clock and uses `cf auth login`, not `supabase link`, so it has its own
+> target: `make deploy-gateway` (= `make deploy` from that directory).
+> Run it only when the Worker or its `cloudflare.config.ts` vars change — see
 > `infra/cf-gateway/README.md`.
 
 > **`img` must deploy with `--no-verify-jwt`.** It's the image proxy: the
