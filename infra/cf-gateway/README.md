@@ -26,21 +26,20 @@ step 4), which is enough to shed a loop.
 
 ## One-time setup
 
-1. **Set the config vars** (kept out of git — they're project-specific, though
-   not secret). For local `wrangler dev`, copy `.dev.vars.example` to `.dev.vars`
-   (gitignored) and fill it in. For the deployed Worker, set `SUPABASE_ORIGIN`,
-   `APP_ORIGINS`, and `MIN_CLIENT_BUILD` as plaintext **Variables** in the
-   dashboard (Worker → Settings → Variables) — or uncomment the `[vars]` block in
-   a *local* `wrangler.toml` and don't commit the real values. (No real secrets
-   go here; the Worker doesn't use the service_role key or JWT secret.)
-2. **Deploy the Worker:** from this directory, `npx wrangler deploy`
-   (after `wrangler login`). From the repo root, `make deploy-gateway` does the
-   same. (It's a standalone target — **not** part of `make deploy`, which is
-   Supabase-only; redeploy the Worker only when it or its `wrangler.toml` vars
-   change.)
+1. **Set the config vars** (project-specific, not secret). For local
+   `npx cf dev`, copy `.dev.vars.example` to `.dev.vars` (gitignored) and fill it in. For the deployed Worker, set `SUPABASE_ORIGIN`,
+   `APP_ORIGINS`, and `MIN_CLIENT_BUILD` in `cloudflare.config.ts`; a deploy
+   replaces whatever the dashboard holds. (No real secrets go here; the Worker
+   doesn't use the service_role key or JWT secret.)
+2. **Deploy the Worker:** from this directory, `make login` once, then
+   `make deploy`. Both use Cloudflare's `cf` CLI, pinned in `package-lock.json`;
+   it keeps its own sign-in, so an earlier `wrangler login` doesn't count. From
+   the repo root, `make deploy-gateway` does the same. (It's a standalone target
+   — **not** part of `make deploy`, which is Supabase-only; redeploy the Worker
+   only when it or its `cloudflare.config.ts` vars change.)
 3. **Bind the hostname:** add `api.readmo.app` as a Worker **Custom Domain**
    (Workers & Pages → your Worker → Settings → Domains & Routes). This provisions
-   DNS + TLS. (Alternatively uncomment the `routes` block in `wrangler.toml`.)
+   DNS + TLS. (Alternatively set `domains` in `cloudflare.config.ts`.)
 4. **Add the rate-limit rule** (the actual protection) — Security → WAF → Rate
    limiting rules → Create. **Free-plan compatible version:**
    - **If** `http.request.uri.path` contains `/rest/v1/` (path is a Free-tier
@@ -100,10 +99,10 @@ app talks to Supabase directly again, gateway bypassed. Or set the WAF rule to
 - **Version gate:** applies only to the stamped data paths (`/rest/`,
   `/functions/`), never to `/auth/` or `/storage/` — an OAuth sign-in is a
   browser navigation that can't carry the header, so gating it would 426 a
-  signed-out user on the current build. Leave `MIN_CLIENT_BUILD = "0"` until the
+  signed-out user on the current build. Leave `MIN_CLIENT_BUILD` at `'0'` until the
   `x-readmo-build`-stamping client has propagated, or you'll 426 users on the
   header-less build. Raise it past a known-bad build during an incident, then
-  `wrangler deploy`.
+  `make deploy-gateway`.
 - **Auth redirect URLs** are unaffected — Supabase Auth's Site URL / redirect
   allow-list point at the app (`readmo.app`), not the API host.
 - **No Realtime:** the app uses only REST/RPC + auth + edge functions, so this

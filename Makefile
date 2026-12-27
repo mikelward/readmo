@@ -84,9 +84,9 @@ deploy-db-perf: check-link
 ## Deploy the Cloudflare API gateway Worker (infra/cf-gateway/). Deliberately
 ## NOT part of `make deploy`: that target is Supabase-only (gated on `check-link`
 ## + the Supabase CLI), whereas this uses a different vendor and auth
-## (`wrangler login`, not `supabase link`), rolls out on its own clock, and the
+## (`cf auth login`, not `supabase link`), rolls out on its own clock, and the
 ## Worker is a rarely-changing dumb forwarder. Run it on its own when the Worker
-## or its `wrangler.toml` vars change. Needs the Cloudflare CLI logged in
-## (`npx wrangler login`); see infra/cf-gateway/README.md.
+## or its `cloudflare.config.ts` vars change. Needs the Cloudflare CLI logged in
+## (`make -C infra/cf-gateway login`); see infra/cf-gateway/README.md.
 deploy-gateway:
-	cd $(GATEWAY_DIR) && npx wrangler deploy
+	$(MAKE) -C $(GATEWAY_DIR) deploy
