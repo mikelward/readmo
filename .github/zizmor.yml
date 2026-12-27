@@ -33,7 +33,8 @@ rules:
         # Everything else must pin to a hash.
         "*": hash-pin
   secrets-inherit:
-    # The weekly batch caller passes `secrets: inherit` on purpose: the
+    # The batch callers (the app's and the API gateway's) pass
+    # `secrets: inherit` on purpose: the
     # publish job of the called workflow reads NPM_UPDATE_PAT from this
     # repository's `npm-update` environment, and an environment secret
     # reaches a called workflow no other way. The alternative zizmor prefers
@@ -45,6 +46,7 @@ rules:
     # (mikelward/repo's `repo audit` reports any that are not).
     ignore:
       - npm-update.yml
+      - npm-update-gateway.yml
   dangerous-triggers:
     # These pull_request_target triggers are load-bearing and reasoned
     # through in each workflow's own header: neither checks out or
