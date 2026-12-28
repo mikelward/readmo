@@ -1,0 +1,45 @@
+name: npm update gateway
+
+# Batched updates for the API gateway (`infra/cf-gateway/`), through mikelward/npm-update
+# (its README.md has the wiring contract). Every range moves to the newest
+# release it already admits, the folder's lint, test and build scripts check
+# the result (build is a `cf deploy` dry run), and a passing batch lands by
+# auto-merge.
+#
+# The @main reference is deliberate, as for npm-update.yml: npm-update is
+# this owner's repo and its main only moves through its own gated pull
+# requests.
+on:
+  schedule:
+    # Wednesdays and Saturdays. Each batch has its own hour and minute, never
+    # the top of the hour, so the fleet's batches don't reach the package
+    # registries together.
+    - cron: '51 11 * * 3,6'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: npm-update-gateway
+  cancel-in-progress: false
+
+jobs:
+  npm-update:
+    uses: mikelward/npm-update/.github/workflows/npm-update.yml@main
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+      issues: write
+    with:
+      working-directory: infra/cf-gateway
+      # What the build script's dry run leaves behind, gitignored.
+      ignored-build-outputs: |
+        .cloudflare/
+        .wrangler/
+      # Required by the ruleset; see npm-update.yml.
+      dispatch-workflows: zizmor.yml
+    # `inherit`, not a `secrets:` block: the publish job reads the credential
+    # from this repository's `npm-update` environment, and an environment
+    # secret reaches a called workflow no other way.
+    secrets: inherit

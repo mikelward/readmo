@@ -1,0 +1,17 @@
+{
+  "name": "readmo-api-gateway",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "npm": ">=11.10.0"
+  },
+  "scripts": {
+    "lint": "node --check worker.js",
+    "test": "node --check worker.js",
+    "build": "CF_SEND_TELEMETRY=false cf deploy --dry-run"
+  },
+  "devDependencies": {
+    "cf": "^1.3.0",
+    "wrangler": "^4.176.2"
+  }
+}

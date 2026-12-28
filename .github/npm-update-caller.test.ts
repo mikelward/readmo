@@ -29,6 +29,27 @@ const consumerCheck = readFileSync(
 );
 const zizmor = readFileSync(fileURLToPath(new URL('./workflows/zizmor.yml', import.meta.url)), 'utf8');
 
+const gateway = readFileSync(
+  fileURLToPath(new URL('./workflows/npm-update-gateway.yml', import.meta.url)),
+  'utf8',
+);
+
+describe('npm-update caller for the API gateway', () => {
+  it('updates infra/cf-gateway on the same days, apart from the app batch', () => {
+    expect(gateway).toContain('working-directory: infra/cf-gateway\n');
+    const cron = (text: string) => text.match(/^\s*- cron: '(.+)'/m)![1].trim().split(/\s+/);
+    expect(cron(gateway).slice(2)).toEqual(['*', '*', '3,6']);
+    // Not at the same time: the batches would race to merge.
+    expect(cron(gateway)[1]).not.toBe(cron(workflow)[1]);
+    expect(gateway).toMatch(/^concurrency:\n {2}group: npm-update-gateway\n/m);
+  });
+
+  it('starts every required check and reads the environment credential', () => {
+    expect(gateway).toContain('dispatch-workflows: zizmor.yml');
+    expect(gateway).toMatch(/^ {4}secrets: inherit$/m);
+  });
+});
+
 describe('npm-update caller', () => {
   it('can be run by hand as well as on the schedule', () => {
     // Without workflow_dispatch the only way to run it is to wait for
