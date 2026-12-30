@@ -4,7 +4,7 @@
   "imports": {
     "@mozilla/readability": "npm:@mozilla/readability@0.6.0",
     "entities": "npm:entities@8.1.0",
-    "fast-xml-parser": "npm:fast-xml-parser@5.12.1",
+    "fast-xml-parser": "npm:fast-xml-parser@5.12.2",
     "linkedom": "npm:linkedom@0.18.15",
     "robots-parser": "npm:robots-parser@3.1.2",
     "sanitize-html": "npm:sanitize-html@2.19.0"
