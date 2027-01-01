@@ -37,10 +37,9 @@
 // thumbnail host where either "[link]" is a direct image or "[link]" is a
 // reddit.com/gallery/… URL and the thumbnail is an internal preview.redd.it URL.
 //
-// linkedom (already used by fulltext.ts) parses the snippet; the bare specifier
-// is rewritten for Deno via supabase/functions/import_map.json.
+// parseHtml.ts (shared with fulltext.ts) parses the snippet.
 
-import { parseHTML } from 'linkedom';
+import { parsePublisherHtml } from './parseHtml.ts';
 
 // Hosts that serve Reddit's cropped preview/thumbnail variant — the image we
 // replace. NOT i.redd.it, which is the full original we swap *in*.
@@ -128,14 +127,8 @@ export function upgradeRedditThumbnails(html: string | null | undefined): string
   // insensitive to stay consistent with the anchor match below.
   if (!/\[link\]/i.test(html)) return html;
 
-  let doc: Document;
-  try {
-    ({ document: doc } = parseHTML(
-      `<!doctype html><html><body>${html}</body></html>`,
-    ) as unknown as { document: Document });
-  } catch {
-    return html;
-  }
+  const doc = parsePublisherHtml(`<!doctype html><html><body>${html}</body></html>`);
+  if (!doc) return html;
 
   // Exactly one Reddit thumbnail in the body — the post's preview tile. Bail on
   // zero or several (an unexpected shape we won't second-guess).

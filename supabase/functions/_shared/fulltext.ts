@@ -13,7 +13,7 @@
 // Deno rewrites via supabase/functions/import_map.json.
 
 import { Readability } from '@mozilla/readability';
-import { parseHTML } from 'linkedom';
+import { parsePublisherHtml } from './parseHtml.ts';
 
 export interface ExtractedArticle {
   /** Article title Readability inferred (may be empty). */
@@ -51,16 +51,10 @@ export function extractArticle(
 ): ExtractedArticle | null {
   if (!html) return null;
 
-  let document: Document;
-  try {
-    // Seed the document's base URL so Readability resolves relative hrefs/srcs
-    // against the article, not about:blank.
-    ({ document } = parseHTML(html, { location: new URL(url) }) as unknown as {
-      document: Document;
-    });
-  } catch {
-    return null;
-  }
+  // The base URL makes Readability resolve relative hrefs/srcs against the
+  // article, not about:blank.
+  const document = parsePublisherHtml(html, url);
+  if (!document) return null;
 
   let parsed: { title?: string; content?: string; textContent?: string } | null;
   try {
@@ -126,14 +120,8 @@ function cleanArticleHtml(
   html: string,
   titles: (string | undefined)[],
 ): string {
-  let doc: Document;
-  try {
-    ({ document: doc } = parseHTML(
-      `<!doctype html><html><body>${html}</body></html>`,
-    ) as unknown as { document: Document });
-  } catch {
-    return html;
-  }
+  const doc = parsePublisherHtml(`<!doctype html><html><body>${html}</body></html>`);
+  if (!doc) return html;
 
   for (const el of [...doc.querySelectorAll('nav, [role="navigation"]')]) {
     el.remove();
